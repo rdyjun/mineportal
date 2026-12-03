@@ -6,11 +6,24 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.Foundation.NSData
+import platform.Foundation.NSError
+import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSMutableURLRequest
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLResponse
+import platform.Foundation.NSURLSession
+import platform.Foundation.NSURLSessionConfiguration
+import platform.Foundation.dataTaskWithRequest
+import platform.Foundation.setHTTPBody
+import platform.Foundation.setHTTPMethod
+import platform.Foundation.setValue as setHeader
 import platform.Security.SecRandomCopyBytes
 import platform.Security.kSecRandomDefault
 import platform.darwin.DISPATCH_TIME_FOREVER
@@ -172,31 +185,31 @@ private class PosixLink(private val fd: Int) : Link {
 
 @OptIn(ExperimentalForeignApi::class)
 fun iosHttp(method: String, url: String, body: String?): String {
-    val nsUrl = platform.Foundation.NSURL.URLWithString(url) ?: throw ProtocolException("주소가 아니에요")
-    val request = platform.Foundation.NSMutableURLRequest.requestWithURL(nsUrl)
+    val nsUrl = NSURL.URLWithString(url) ?: throw ProtocolException("주소가 아니에요")
+    val request = NSMutableURLRequest.requestWithURL(nsUrl)
     request.setHTTPMethod(method)
     if (body != null) {
-        request.setValue("application/json", forHTTPHeaderField = "Content-Type")
+        request.setHeader("application/json", forHTTPHeaderField = "Content-Type")
         val bytes = body.encodeToByteArray()
         bytes.usePinned { pinned ->
             request.setHTTPBody(
-                platform.Foundation.NSData.dataWithBytes(pinned.addressOf(0), bytes.size.convert()),
+                NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong()),
             )
         }
     }
     val session =
-        platform.Foundation.NSURLSession.sessionWithConfiguration(
-            platform.Foundation.NSURLSessionConfiguration.defaultSessionConfiguration(),
+        NSURLSession.sessionWithConfiguration(
+            NSURLSessionConfiguration.defaultSessionConfiguration(),
         )
     var text = ""
     var failed: String? = null
     val gate = dispatch_semaphore_create(0)
     val task =
-        session.dataTaskWithRequest(request) { data, response, error ->
+        session.dataTaskWithRequest(request) { data: NSData?, response: NSURLResponse?, error: NSError? ->
             if (error != null) {
                 failed = error.localizedDescription
             } else {
-                val http = response as? platform.Foundation.NSHTTPURLResponse
+                val http = response as? NSHTTPURLResponse
                 text = data?.toKotlinString().orEmpty()
                 if (http == null || http.statusCode.toLong() !in 200L..299L) {
                     failed = text.ifBlank { "목록을 주고받지 못했어요" }
