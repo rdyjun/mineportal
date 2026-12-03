@@ -1,5 +1,6 @@
 package com.mineportal.server.connection;
 
+import com.mineportal.protocol.DemoServerKey;
 import com.mineportal.server.account.AccountSessionManager;
 import com.mineportal.server.account.AccountState;
 import com.mineportal.server.desktop.DesktopConnectionManager;
@@ -91,11 +92,12 @@ public class ConnectionController {
         return ResponseEntity.badRequest()
             .body(Map.of("error", "웹 체험 접속은 데모 서버 키만 받을 수 있어요.", "code", "trial-target-rejected"));
       }
-      if (target != null
-          && target.key() != null
-          && !target.key().isBlank()
-          && !target.key().equals(id)) {
-        return TrialServerDenial.response();
+      if (target != null && target.key() != null && !target.key().isBlank()) {
+        DemoServerKey bodyKey = DemoServerKey.fromWire(target.key());
+        DemoServerKey pathKey = DemoServerKey.fromWire(id);
+        if (bodyKey == null || bodyKey != pathKey) {
+          return TrialServerDenial.response();
+        }
       }
       server = registry.openTrial(ownerId, id).orElse(null);
       if (server == null || !trialAllowlist.isAllowed(server.host, server.port)) {
