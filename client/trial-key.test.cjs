@@ -14,10 +14,7 @@ function slice(start, end) {
 }
 
 function load(context) {
-  vm.runInNewContext(
-    slice("function usesTrialCatalog()", "const translations"),
-    context,
-  );
+  vm.runInNewContext(slice("function usesTrialCatalog()", "const translations"), context);
 }
 
 test("a web trial connect sends only the closed demo key", () => {
