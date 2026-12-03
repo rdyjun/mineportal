@@ -17,7 +17,7 @@ import com.mineportal.nativeproto.launchPairCode
 import com.mineportal.nativeproto.openTcp
 import com.mineportal.nativeproto.pairMessage
 import com.mineportal.nativeproto.resumeMessage
-import kotlin.system.getTimeMillis
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -181,7 +181,7 @@ class IosPlayPort private constructor(
                     join = { url, body -> iosHttp("POST", url, body) },
                     compression = IosCompression,
                     random = ::iosRandom,
-                    now = ::getTimeMillis,
+                    now = { Clock.System.now().toEpochMilliseconds() },
                 )
             val store = FileServerStore(iosDocuments("servers.json"))
             val play =
