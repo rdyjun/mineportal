@@ -44,6 +44,39 @@ class PlayModelTest {
   }
 
   @Test
+  void trialOpensWithoutLoginAndMultiContinuesAfterLogin(@TempDir Path dir) {
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("servers.json")),
+            new Recording());
+    assertEquals(PlayModel.Place.HOME, model.place());
+    model.enterTrial();
+    assertEquals(PlayModel.Place.TRIAL, model.place());
+    assertFalse(model.loginGate());
+    model.showHome();
+    model.enterMulti();
+    assertTrue(model.loginGate());
+    assertEquals(PlayModel.Place.HOME, model.place());
+    model.setSignedIn(true);
+    assertEquals(PlayModel.Place.MULTI, model.place());
+    assertFalse(model.loginGate());
+    model.addReal("play.example.com:25565", "auto");
+    model.mergeImported(
+        java.util.List.of(
+            new ServerListMerge.Entry("Hive", "play.example.com", 25565, "1.21"),
+            new ServerListMerge.Entry("Sky", "sky.example", 25570, "auto")));
+    assertEquals(2, model.realCount());
+    model.replaceImported(
+        java.util.List.of(new ServerListMerge.Entry("Only", "only.example", 25571, "auto")));
+    assertEquals(1, model.realCount());
+    assertEquals("only.example", model.realEntries().get(0).host());
+    model.setSignedIn(false);
+    assertEquals(PlayModel.Place.HOME, model.place());
+    assertTrue(model.servers().stream().anyMatch(PlayServer::demo));
+  }
+
+  @Test
   void hiddenChatCountsUnreadAndANarrowWindowForcesOnePane(@TempDir Path dir) {
     Recording connector = new Recording();
     PlayModel model =

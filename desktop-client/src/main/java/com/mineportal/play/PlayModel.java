@@ -2,9 +2,11 @@ package com.mineportal.play;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -17,6 +19,13 @@ public final class PlayModel {
     STRUCTURE,
     STATUS,
     CHAT
+  }
+
+  /** Home shows trial and multi together. Trial does not need an account. Multi does. */
+  public enum Place {
+    HOME,
+    TRIAL,
+    MULTI
   }
 
   public interface Listener {
@@ -38,6 +47,9 @@ public final class PlayModel {
   private int requestedLayout = 1;
   private boolean narrow;
   private int focused;
+  private Place place = Place.HOME;
+  private boolean signedIn;
+  private boolean loginGate;
   private Listener listener = (change, id) -> {};
 
   public PlayModel(DemoCatalog demos, ServerListStore store, DirectConnector connector) {
@@ -53,6 +65,131 @@ public final class PlayModel {
 
   public void setListener(Listener listener) {
     this.listener = listener == null ? (change, id) -> {} : listener;
+  }
+
+  public Place place() {
+    synchronized (lock) {
+      return place;
+    }
+  }
+
+  public boolean signedIn() {
+    synchronized (lock) {
+      return signedIn;
+    }
+  }
+
+  public boolean loginGate() {
+    synchronized (lock) {
+      return loginGate;
+    }
+  }
+
+  public void showHome() {
+    synchronized (lock) {
+      place = Place.HOME;
+      loginGate = false;
+    }
+    emit(Change.STRUCTURE, null);
+  }
+
+  public void enterTrial() {
+    synchronized (lock) {
+      place = Place.TRIAL;
+      loginGate = false;
+      hideSlotsFromOtherPlace();
+    }
+    emit(Change.STRUCTURE, null);
+  }
+
+  /** Opens multi, or asks for login and continues into multi once the account arrives. */
+  public void enterMulti() {
+    synchronized (lock) {
+      if (!signedIn) {
+        loginGate = true;
+        place = Place.HOME;
+      } else {
+        loginGate = false;
+        place = Place.MULTI;
+        hideSlotsFromOtherPlace();
+      }
+    }
+    emit(Change.STRUCTURE, null);
+  }
+
+  public void setSignedIn(boolean signedIn) {
+    synchronized (lock) {
+      this.signedIn = signedIn;
+      if (signedIn && loginGate) {
+        loginGate = false;
+        place = Place.MULTI;
+        hideSlotsFromOtherPlace();
+      } else if (!signedIn && place == Place.MULTI) {
+        place = Place.HOME;
+        loginGate = false;
+      }
+    }
+    emit(Change.STRUCTURE, null);
+  }
+
+  public List<PlayServer> visibleServers() {
+    synchronized (lock) {
+      List<PlayServer> shown = new ArrayList<>();
+      for (PlayServer server : servers.values()) {
+        if (place == Place.TRIAL && server.demo()) {
+          shown.add(server);
+        } else if (place == Place.MULTI && !server.demo()) {
+          shown.add(server);
+        }
+      }
+      return List.copyOf(shown);
+    }
+  }
+
+  public int realCount() {
+    synchronized (lock) {
+      return realServers().size();
+    }
+  }
+
+  public List<ServerListMerge.Entry> realEntries() {
+    synchronized (lock) {
+      List<ServerListMerge.Entry> entries = new ArrayList<>();
+      for (PlayServer server : realServers()) {
+        entries.add(
+            new ServerListMerge.Entry(
+                server.label(), server.host(), server.port(), server.version()));
+      }
+      return List.copyOf(entries);
+    }
+  }
+
+  public LocalServerList.Outcome mergeImported(List<ServerListMerge.Entry> incoming) {
+    List<String> removed;
+    LocalServerList.Outcome outcome;
+    synchronized (lock) {
+      outcome = LocalServerList.merge(new ArrayList<>(servers.values()), incoming);
+      removed = installReal(outcome.servers());
+    }
+    for (String id : removed) {
+      connector.disconnect(id);
+    }
+    emit(Change.STRUCTURE, null);
+    return outcome;
+  }
+
+  public LocalServerList.Outcome replaceImported(List<ServerListMerge.Entry> incoming) {
+    List<String> removed;
+    LocalServerList.Outcome outcome;
+    synchronized (lock) {
+      outcome = LocalServerList.replace(incoming);
+      removed = installReal(outcome.servers());
+    }
+    for (String id : removed) {
+      connector.disconnect(id);
+    }
+    emit(Change.STRUCTURE, null);
+    return outcome;
   }
 
   public List<PlayServer> servers() {
@@ -303,6 +440,53 @@ public final class PlayModel {
     servers.put(server.id(), server);
     rooms.putIfAbsent(server.id(), new ChatRooms.Room());
     links.putIfAbsent(server.id(), new Link());
+  }
+
+  private void hideSlotsFromOtherPlace() {
+    for (int i = 0; i < slots.size(); i++) {
+      PlayServer server = servers.get(slots.get(i));
+      if (server == null) {
+        continue;
+      }
+      boolean hidden =
+          (place == Place.TRIAL && !server.demo()) || (place == Place.MULTI && server.demo());
+      if (hidden) {
+        slots.set(i, null);
+      }
+    }
+  }
+
+  private List<String> installReal(List<PlayServer> next) {
+    Set<String> keep = new HashSet<>();
+    for (PlayServer server : next) {
+      keep.add(server.id());
+    }
+    List<String> removed = new ArrayList<>();
+    for (PlayServer server : new ArrayList<>(servers.values())) {
+      if (!server.demo() && !keep.contains(server.id())) {
+        removed.add(server.id());
+        servers.remove(server.id());
+        rooms.remove(server.id());
+        links.remove(server.id());
+      }
+    }
+    for (int i = 0; i < slots.size(); i++) {
+      if (removed.contains(slots.get(i))) {
+        slots.set(i, null);
+      }
+    }
+    for (int i = 0; i < memory.size(); i++) {
+      if (removed.contains(memory.get(i))) {
+        memory.set(i, null);
+      }
+    }
+    for (PlayServer server : next) {
+      if (!servers.containsKey(server.id())) {
+        remember(server);
+      }
+    }
+    store.save(realServers());
+    return removed;
   }
 
   private List<PlayServer> realServers() {

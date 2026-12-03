@@ -11,7 +11,11 @@ Pairing uses the existing short-lived backend code. The login page sends it thro
 WebEngine's status event; the app accepts it only from the exact MinePortal
 origin. No privileged Java object is exposed to page scripts. Device credentials
 remain in `~/.mineportal/device.json`, the real-server list in
-`~/.mineportal/servers.json`, and Minecraft credentials stay in memory. Demo
+`~/.mineportal/servers.json`, and Minecraft credentials stay in memory. Home shows
+Try it and Multi together. Try it opens without an account. Multi asks for login,
+then opens the saved list. Sync uploads that list for one week and returns a
+12-character code. Another device types the code, then merges or replaces.
+Demo
 addresses come from `MINEPORTAL_DEMO_SERVERS` or the bundled
 `demo-servers.properties`. The default names are the internal demo hosts, so a
 release that should reach the public demo worlds needs public addresses there.

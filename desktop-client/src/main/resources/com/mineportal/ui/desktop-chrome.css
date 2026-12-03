@@ -393,3 +393,22 @@
   -fx-control-inner-background: #1e1f22;
   -fx-text-fill: #f2f3f5;
 }
+.play-home {
+  -fx-background-color: #1e1f22;
+}
+.play-mode-card {
+  -fx-background-color: #2b2d31;
+  -fx-background-radius: 12;
+  -fx-border-color: rgba(255, 255, 255, 0.08);
+  -fx-border-radius: 12;
+  -fx-border-width: 1;
+}
+.play-card-title {
+  -fx-text-fill: #f2f3f5;
+  -fx-font-size: 22px;
+  -fx-font-weight: bold;
+}
+.play-card-copy {
+  -fx-text-fill: #b5bac1;
+  -fx-font-size: 14px;
+}

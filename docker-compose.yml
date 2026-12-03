@@ -9,8 +9,10 @@ services:
       - server/.env
     environment:
       MINEPORTAL_INTERNAL_HOSTS: demo-mc
+      MINEPORTAL_DATA_DIR: /var/lib/mineportal
     volumes:
       - ./client:/client-static:ro
+      - mineportal-data:/var/lib/mineportal
 
   demo-mc:
     build:
@@ -32,3 +34,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  mineportal-data:

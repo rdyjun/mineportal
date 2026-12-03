@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.mineportal.play.DemoCatalog;
 import com.mineportal.play.DirectConnector;
 import com.mineportal.play.PlayModel;
+import com.mineportal.play.ServerListMerge;
 import com.mineportal.play.ServerListStore;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -62,15 +64,26 @@ class PlayScreenScreenshotTest {
             connector);
     model.addReal("play.example.com:25570", "auto");
     PlayPane pane = new PlayPane(model, UiText.forLanguage("ko"), () -> {});
-    pane.setAccountName("Tester");
     Stage stage = new Stage();
-    stage.setScene(new Scene(pane, 1280, 820));
+    Scene scene = new Scene(pane, 1280, 820);
+    ChromeTheme.apply(scene);
+    stage.setScene(scene);
     stage.show();
+    write(scene.snapshot(null), dir.resolve("home-modes.png"));
 
+    model.enterMulti();
+    write(scene.snapshot(null), dir.resolve("login-gate.png"));
+
+    pane.setAccountName("Tester");
+    pane.showSyncForScreenshot(
+        "7K2M-9Q4R-HX3P", List.of(new ServerListMerge.Entry("Sky", "sky.example", 25571, "auto")));
+    write(scene.snapshot(null), dir.resolve("sync-dialog.png"));
+
+    model.enterTrial();
     model.connect("plaza");
     connector.listener.chat("<bot> 광장에 오신 것을 환영해요");
     model.refreshOnline((host, port) -> port == 25565);
-    write(stage.getScene().snapshot(null), dir.resolve("play-unread.png"));
+    write(scene.snapshot(null), dir.resolve("play-unread.png"));
 
     model.setLayout(4);
     model.choose("plaza");
@@ -82,7 +95,7 @@ class PlayScreenScreenshotTest {
     model.choose(real);
     model.connect("survival");
     connector.listener.connected();
-    write(stage.getScene().snapshot(null), dir.resolve("play-split.png"));
+    write(scene.snapshot(null), dir.resolve("play-split.png"));
     pane.shutdown();
     stage.close();
   }
@@ -94,7 +107,10 @@ class PlayScreenScreenshotTest {
     }
     Path dest = Path.of(output);
     Files.createDirectories(dest);
-    for (String name : new String[] {"play-unread.png", "play-split.png"}) {
+    for (String name :
+        new String[] {
+          "home-modes.png", "login-gate.png", "sync-dialog.png", "play-unread.png", "play-split.png"
+        }) {
       Files.copy(dir.resolve(name), dest.resolve(name), StandardCopyOption.REPLACE_EXISTING);
     }
   }

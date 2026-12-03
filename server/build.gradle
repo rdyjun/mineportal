@@ -42,6 +42,7 @@ dependencies {
     implementation 'com.viaversion:viabackwards-common:5.12.2'
     implementation 'com.google.guava:guava:33.4.8-jre' // ViaVersion 런타임 의존성
     implementation 'com.google.code.gson:gson:2.11.0' // shared status probe used by the desktop path
+    implementation 'org.xerial:sqlite-jdbc:3.47.2.0'
 
     // Let Spring Boot's dependency management keep every JUnit Platform module aligned.
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

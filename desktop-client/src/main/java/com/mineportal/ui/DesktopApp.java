@@ -1,6 +1,7 @@
 package com.mineportal.ui;
 
 import com.mineportal.net.BackendClient;
+import com.mineportal.net.HttpServerListTransport;
 import com.mineportal.play.DemoCatalog;
 import com.mineportal.play.LocalMinecraftConnector;
 import com.mineportal.play.PlayModel;
@@ -34,7 +35,8 @@ public final class DesktopApp extends Application {
         new PlayPane(
             model,
             UiText.system(),
-            () -> LoginWindow.open(stage, backend, getHostServices()::showDocument));
+            () -> LoginWindow.open(stage, backend, getHostServices()::showDocument),
+            HttpServerListTransport.fromEnvironment());
     backend.addAccountListener(
         account ->
             Platform.runLater(
