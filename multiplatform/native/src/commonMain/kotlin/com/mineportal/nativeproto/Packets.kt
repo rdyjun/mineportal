@@ -71,6 +71,15 @@ internal fun keepAliveReply(id: Long, packetId: Int = 0x18): ByteArray =
 
 internal fun knownPacksResponse(): ByteArray = Buf.frame(byteArrayOf(0x07, 0x00))
 
+/**
+ * Configuration packet 0x06. Result 0 is SUCCESSFULLY_LOADED. This client does not download the
+ * pack; a forced pack still waits for that terminal result before the server will continue.
+ */
+internal fun resourcePackResponse(id: ByteArray): ByteArray {
+    require(id.size == 16)
+    return Buf.frame(byteArrayOf(0x06) + id + Buf.varInt(0))
+}
+
 /** Command without the leading slash. Packet 0x04 is only the command string. */
 internal fun chatCommand(command: String): ByteArray = Buf.frame(byteArrayOf(0x04) + Buf.string(command))
 
@@ -146,6 +155,8 @@ internal sealed interface PlayPacket {
 
     data class Cookie(val key: String, val configuration: Boolean) : PlayPacket
 
+    data class ResourcePack(val id: ByteArray) : PlayPacket
+
     data object LoginSuccess : PlayPacket
 
     data object Ignored : PlayPacket
@@ -171,6 +182,12 @@ internal fun classify(phase: Phase, payload: ByteArray): PlayPacket {
                 0x00 -> PlayPacket.Cookie(buf.readString(32767), configuration = true)
                 0x03 -> PlayPacket.FinishConfiguration
                 0x04 -> PlayPacket.KeepAlive(buf.readLong(), 0x04)
+                0x09 -> {
+                    if (buf.remaining() < 16) {
+                        throw ProtocolException("리소스 팩 패킷이 잘렸어요")
+                    }
+                    PlayPacket.ResourcePack(buf.read(16))
+                }
                 0x0E -> PlayPacket.KnownPacks
                 else -> PlayPacket.Ignored
             }
@@ -200,7 +217,12 @@ private fun teleportId(buf: Buf): Int {
     return buf.readVarInt()
 }
 
-/** Network NBT text. A plain component is a nameless string tag; styled text is a compound. */
+/**
+ * Network NBT text. A plain component is a nameless string tag. A compound uses `text` when that
+ * field is present. A translatable component has no local language table, so the visible words
+ * are the last `with` argument: the chat message, or the kick reason. The translation key is
+ * kept only when the component has no arguments.
+ */
 internal fun readText(bytes: ByteArray): String {
     if (bytes.isEmpty()) {
         throw ProtocolException("잘린 NBT")
@@ -220,26 +242,41 @@ private class Nbt(bytes: ByteArray) {
     }
 
     private fun readCompound(): String {
-        val parts = ArrayList<String>()
+        var literal: String? = null
+        var key: String? = null
+        val arguments = ArrayList<String>()
+        val extra = ArrayList<String>()
         while (true) {
             val type = buf.readByte()
             if (type == 0) {
-                return parts.joinToString("")
+                val shownLiteral = literal
+                val shownKey = key
+                val own =
+                    when {
+                        !shownLiteral.isNullOrEmpty() -> shownLiteral
+                        arguments.isNotEmpty() -> arguments.last()
+                        !shownKey.isNullOrEmpty() -> shownKey
+                        else -> shownLiteral.orEmpty()
+                    }
+                return own + extra.joinToString("")
             }
             val name = readStringValue()
-            if (type == 8 && (name == "text" || name == "extra")) {
-                parts.add(readStringValue())
-            } else if (type == 10 && name == "extra") {
-                parts.add(readCompound())
-            } else if (type == 9 && name == "extra") {
-                parts.add(readList())
-            } else {
-                skip(type)
+            when {
+                type == 8 && name == "text" -> literal = readStringValue()
+                type == 8 && name == "translate" -> key = readStringValue()
+                type == 8 && name == "extra" -> extra.add(readStringValue())
+                name == "with" && type == 9 -> arguments.addAll(readListParts())
+                name == "with" && type == 10 -> arguments.add(readCompound())
+                name == "extra" && type == 9 -> extra.add(readList())
+                name == "extra" && type == 10 -> extra.add(readCompound())
+                else -> skip(type)
             }
         }
     }
 
-    private fun readList(): String {
+    private fun readList(): String = readListParts().joinToString("")
+
+    private fun readListParts(): List<String> {
         val type = buf.readByte()
         val count = buf.readInt()
         if (count < 0 || count > 4096) {
@@ -253,7 +290,7 @@ private class Nbt(bytes: ByteArray) {
                 else -> skip(type)
             }
         }
-        return parts.joinToString("")
+        return parts
     }
 
     private fun skip(type: Int) {

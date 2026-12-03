@@ -109,6 +109,7 @@ class NativeSession(
                 }
                 is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id, packet.replyId))
                 PlayPacket.KnownPacks -> wire.writeFramed(knownPacksResponse())
+                is PlayPacket.ResourcePack -> wire.writeFramed(resourcePackResponse(packet.id))
                 else -> Unit
             }
         }
@@ -141,6 +142,7 @@ class PlayChannel(private val wire: Wire, private val now: () -> Long) {
     val lines = ArrayList<String>()
     var disconnectReason: String? = null
         private set
+    private var closed = false
 
     fun sendChat(text: String): ChatResult {
         val trimmed = text.trim()
@@ -169,12 +171,19 @@ class PlayChannel(private val wire: Wire, private val now: () -> Long) {
             is PlayPacket.Chat -> lines.add(packet.text)
             is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id, packet.replyId))
             is PlayPacket.Teleport -> wire.writeFramed(confirmTeleport(packet.id))
-            is PlayPacket.Disconnect -> disconnectReason = packet.reason
+            is PlayPacket.Disconnect -> {
+                disconnectReason = packet.reason
+                close()
+            }
             else -> Unit
         }
     }
 
     fun close() {
+        if (closed) {
+            return
+        }
+        closed = true
         wire.close()
     }
 }

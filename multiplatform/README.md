@@ -77,9 +77,12 @@ What the phone can do on a 1.21.1 server:
 - Chat receive (system chat), unsigned chat send, and unsigned commands (`/say hi` is packet
   `0x04` without the slash). Servers with `enforce-secure-profile=true` can drop unsigned chat.
 - Keep-alive and teleport confirm, so the server keeps the player connected. During
-  configuration the phone answers keep-alive as packet `0x04` and known packs as packet
-  `0x07` with an empty list, which is what a 1.21.1 server waits for before play. Chunks,
-  movement, and the world are not drawn. Signing out closes the game socket.
+  configuration the phone answers keep-alive as packet `0x04`, known packs as packet
+  `0x07` with an empty list, and an added resource pack (`0x09`) as packet `0x06` with
+  result SUCCESSFULLY_LOADED. A 1.21.1 server waits for those before play. The phone does
+  not download the pack. Chunks, movement, and the world are not drawn. System chat and
+  kick text read a literal `text` field, or the last `with` argument of a translatable
+  component. Signing out closes the game socket, and so does a play disconnect.
 - The same home, 체험하기, login-gated 멀티, local `servers.json`, and 7-day sync code.
   Sync bodies are names and addresses only.
 

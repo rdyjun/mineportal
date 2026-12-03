@@ -60,6 +60,31 @@ class CodecDirectionTest {
     }
 
     @Test
+    fun translatableChatAndKickKeepTheLastArgumentAndACutOffListFails() {
+        val chat =
+            classify(
+                Phase.PLAY,
+                byteArrayOf(0x6c) + translateNbt("chat.type.text", listOf("Steve", "hello")) + byteArrayOf(0),
+            )
+        assertEquals("hello", (chat as PlayPacket.Chat).text)
+        val kick =
+            classify(
+                Phase.PLAY,
+                byteArrayOf(0x1d) + translateNbt("multiplayer.disconnect.kicked", listOf("bye")),
+            )
+        assertEquals("bye", (kick as PlayPacket.Disconnect).reason)
+        val hidden =
+            byteArrayOf(0x6c) + translateNbt("chat.type.text", listOf("Steve", "hello")) + byteArrayOf(1)
+        assertTrue(classify(Phase.PLAY, hidden) is PlayPacket.Ignored)
+        val cut =
+            byteArrayOf(0x6c, 0x0a, 0x09, 0x00, 0x04) +
+                "with".encodeToByteArray() +
+                byteArrayOf(10, 0, 0, 0, 1)
+        assertThrows(Exception::class.java) { classify(Phase.PLAY, cut) }
+        assertThrows(Exception::class.java) { classify(Phase.CONFIG, byteArrayOf(0x09, 1, 2, 3)) }
+    }
+
+    @Test
     fun teleportAndKeepAliveEchoTheIdsTheyWereGiven() {
         val position = byteArrayOf(0x40) + ByteArray(33) + byteArrayOf(7)
         assertEquals(7, (classify(Phase.PLAY, position) as PlayPacket.Teleport).id)
@@ -232,6 +257,170 @@ class RouteDirectionTest {
         val broken = Wire(BufferLink(Buf.frame(Buf.varInt(8) + byteArrayOf(1, 2, 3, 4))), JvmZlib())
         broken.threshold = 0
         assertThrows(Exception::class.java) { broken.readPacket() }
+    }
+}
+
+class GapDirectionTest {
+    @Test
+    fun configurationResourcePackIsAnsweredBeforeTheCookie() {
+        val responses = mutableListOf<Int>()
+        val failure = AtomicReference<Throwable>()
+        val pipes = mutableListOf<Pipe>()
+        val done = CountDownLatch(1)
+        val packId = ByteArray(16) { (it + 1).toByte() }
+        Thread {
+            try {
+                val status = Wire(awaitPipe(pipes, 0).server(), JvmZlib())
+                status.readPacket()
+                status.readPacket()
+                status.writeFramed(statusPacket(767))
+                val loginLink = awaitPipe(pipes, 1)
+                val login = Wire(loginLink.server(), JvmZlib())
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(Buf.frame(byteArrayOf(2)))
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(resourcePackPacket(packId))
+                login.writeFramed(Buf.frame(byteArrayOf(0) + Buf.string("minecraft:cookie")))
+                val first = login.readPacket()
+                responses.add(first[0].toInt() and 0xff)
+                assertArrayEquals(packId, first.copyOfRange(1, 17))
+                assertEquals(0, Buf(first).let { it.readVarInt(); it.read(16); it.readVarInt() })
+                val second = login.readPacket()
+                responses.add(second[0].toInt() and 0xff)
+                login.writeFramed(Buf.frame(byteArrayOf(3)))
+                login.readPacket()
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                done.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        NativeSession(
+            links = { _, _ ->
+                val pipe = Pipe()
+                synchronized(pipes) { pipes.add(pipe) }
+                pipe.client()
+            },
+            join = { _, _ -> error("joined") },
+            compression = JvmZlib(),
+            random = { error("random") },
+        ).connect("play.example", 25565, Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        assertTrue(done.await(8, TimeUnit.SECONDS), failure.get()?.stackTraceToString())
+        assertNull(failure.get(), failure.get()?.stackTraceToString())
+        assertEquals(listOf(0x06, 0x01), responses)
+    }
+
+    @Test
+    fun playDisconnectClosesTheSocketAndOrdinaryChatDoesNot() {
+        val pipes = mutableListOf<Pipe>()
+        val failure = AtomicReference<Throwable>()
+        val ready = CountDownLatch(1)
+        Thread {
+            try {
+                val status = Wire(awaitPipe(pipes, 0).server(), JvmZlib())
+                status.readPacket()
+                status.readPacket()
+                status.writeFramed(statusPacket(767))
+                val login = Wire(awaitPipe(pipes, 1).server(), JvmZlib())
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(Buf.frame(byteArrayOf(2)))
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(Buf.frame(byteArrayOf(3)))
+                login.readPacket()
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                ready.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        val session =
+            NativeSession(
+                links = { _, _ ->
+                    val pipe = Pipe()
+                    synchronized(pipes) { pipes.add(pipe) }
+                    pipe.client()
+                },
+                join = { _, _ -> error("joined") },
+                compression = JvmZlib(),
+                random = { error("random") },
+            )
+        val device = DevicePlay(session, sync = { error("sync") })
+        device.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        device.enterMulti()
+        assertNull(device.addServer("play.example:25565"))
+        device.connect(device.servers().single().id)
+        assertTrue(ready.await(8, TimeUnit.SECONDS), failure.get()?.stackTraceToString())
+        assertNull(failure.get(), failure.get()?.stackTraceToString())
+        val login = pipes[1]
+        login.serverWrite(systemChat("hello"))
+        device.poll()
+        assertEquals(listOf("hello"), device.servers().single().chat)
+        assertEquals("play", device.servers().single().status)
+        assertEquals(0, login.closes)
+        login.serverWrite(Buf.frame(byteArrayOf(0x1d) + byteArrayOf(8) + u16("bye")))
+        device.poll()
+        assertEquals("bye", device.servers().single().status)
+        assertFalse(device.servers().single().connected)
+        assertEquals(1, login.closes)
+        device.signOut()
+        assertEquals(1, login.closes)
+    }
+
+    @Test
+    fun aCutOffPlayPacketClosesTheSocket() {
+        val pipes = mutableListOf<Pipe>()
+        val failure = AtomicReference<Throwable>()
+        val ready = CountDownLatch(1)
+        Thread {
+            try {
+                val status = Wire(awaitPipe(pipes, 0).server(), JvmZlib())
+                status.readPacket()
+                status.readPacket()
+                status.writeFramed(statusPacket(767))
+                val login = Wire(awaitPipe(pipes, 1).server(), JvmZlib())
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(Buf.frame(byteArrayOf(2)))
+                login.readPacket()
+                login.readPacket()
+                login.writeFramed(Buf.frame(byteArrayOf(3)))
+                login.readPacket()
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                ready.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        val session =
+            NativeSession(
+                links = { _, _ ->
+                    val pipe = Pipe()
+                    synchronized(pipes) { pipes.add(pipe) }
+                    pipe.client()
+                },
+                join = { _, _ -> error("joined") },
+                compression = JvmZlib(),
+                random = { error("random") },
+            )
+        val device = DevicePlay(session, sync = { error("sync") })
+        device.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        device.enterMulti()
+        assertNull(device.addServer("play.example:25565"))
+        device.connect(device.servers().single().id)
+        assertTrue(ready.await(8, TimeUnit.SECONDS), failure.get()?.stackTraceToString())
+        assertNull(failure.get(), failure.get()?.stackTraceToString())
+        val login = pipes[1]
+        login.serverWrite(Buf.frame(byteArrayOf(0x1d)))
+        device.poll()
+        assertEquals("잘린 NBT", device.servers().single().status)
+        assertFalse(device.servers().single().connected)
+        assertEquals(1, login.closes)
+        device.signOut()
+        assertEquals(1, login.closes)
     }
 }
 
@@ -537,15 +726,47 @@ private class JvmZlib : Compression {
     }
 }
 
+private fun translateNbt(key: String, arguments: List<String>): ByteArray {
+    val items = arguments.map { fieldString("text", it) + byteArrayOf(0) }
+    return byteArrayOf(10) + fieldString("translate", key) + fieldList("with", 10, items) + byteArrayOf(0)
+}
+
+private fun fieldString(name: String, value: String): ByteArray = byteArrayOf(8) + u16(name) + u16(value)
+
+private fun fieldList(name: String, elementType: Int, items: List<ByteArray>): ByteArray {
+    var body = byteArrayOf(elementType.toByte(), 0, 0, 0, items.size.toByte())
+    items.forEach { body += it }
+    return byteArrayOf(9) + u16(name) + body
+}
+
+private fun u16(text: String): ByteArray {
+    val raw = text.encodeToByteArray()
+    return byteArrayOf((raw.size ushr 8).toByte(), raw.size.toByte()) + raw
+}
+
+private fun resourcePackPacket(id: ByteArray): ByteArray =
+    Buf.frame(
+        byteArrayOf(0x09) + id + Buf.string("https://example.com/pack.zip") + Buf.string("0".repeat(40)) + byteArrayOf(1, 0),
+    )
+
 private class Pipe {
     private val toServer = LinkedBlockingQueue<Byte>()
     private val toClient = LinkedBlockingQueue<Byte>()
+    var closes = 0
 
-    fun client(): Link = End(toClient, toServer)
+    fun client(): Link = End(toClient, toServer, fromClient = true)
 
-    fun server(): Link = End(toServer, toClient)
+    fun server(): Link = End(toServer, toClient, fromClient = false)
 
-    private class End(private val incoming: LinkedBlockingQueue<Byte>, private val outgoing: LinkedBlockingQueue<Byte>) : Link {
+    fun serverWrite(bytes: ByteArray) {
+        bytes.forEach { toClient.put(it) }
+    }
+
+    private inner class End(
+        private val incoming: LinkedBlockingQueue<Byte>,
+        private val outgoing: LinkedBlockingQueue<Byte>,
+        private val fromClient: Boolean,
+    ) : Link {
         override fun write(bytes: ByteArray) {
             bytes.forEach { outgoing.put(it) }
         }
@@ -555,7 +776,11 @@ private class Pipe {
                 incoming.poll(5, TimeUnit.SECONDS) ?: throw ProtocolException("시간 초과")
             }
 
-        override fun close() = Unit
+        override fun close() {
+            if (fromClient) {
+                closes++
+            }
+        }
     }
 }
 

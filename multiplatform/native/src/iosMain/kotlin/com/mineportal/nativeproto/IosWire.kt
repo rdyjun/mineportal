@@ -150,6 +150,7 @@ fun openTcp(host: String, port: Int, apiHost: String = "mineportal.kr"): Link {
 
 @OptIn(ExperimentalForeignApi::class)
 private class PosixLink(private val fd: Int) : Link {
+    private var closed = false
     override fun write(bytes: ByteArray) {
         bytes.usePinned { pinned ->
             var sent = 0
@@ -179,6 +180,10 @@ private class PosixLink(private val fd: Int) : Link {
     }
 
     override fun close() {
+        if (closed) {
+            return
+        }
+        closed = true
         shutdown(fd, SHUT_RDWR)
         platform.posix.close(fd)
     }

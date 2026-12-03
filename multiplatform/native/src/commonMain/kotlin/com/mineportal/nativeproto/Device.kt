@@ -270,6 +270,7 @@ class DevicePlay(
         try {
             play.poll()
         } catch (failure: ProtocolException) {
+            play.close()
             val server = (demoServers + saved).firstOrNull { it.id == activeId }
             server?.connected = false
             server?.status = failure.message ?: "연결이 끊겼어요"
