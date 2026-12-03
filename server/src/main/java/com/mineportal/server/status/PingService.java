@@ -48,7 +48,7 @@ public class PingService {
     this(parseRelayInternalHosts(System.getenv("MINEPORTAL_INTERNAL_HOSTS")));
   }
 
-  PingService(Set<String> relayInternalHosts) {
+  public PingService(Set<String> relayInternalHosts) {
     this.relayInternalHosts =
         relayInternalHosts == null ? Set.of() : Set.copyOf(relayInternalHosts);
   }

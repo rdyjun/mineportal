@@ -3,7 +3,6 @@ package com.mineportal.net;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.mineportal.auth.Account;
-import com.mineportal.mc.ChatClient;
 import com.mineportal.pair.SingleInstance;
 import com.mineportal.util.AppPaths;
 import java.net.URI;
@@ -21,18 +20,20 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
- * Outbound backend control channel. Commands arrive over the paired WebSocket; Minecraft
- * connections and chat run on this PC. Shared by the desktop window and --headless mode.
+ * Account and pairing channel. Minecraft sockets are opened by the play model on this PC and are
+ * not started from messages on this socket. Shared by the desktop window and --headless mode.
  */
 public final class BackendClient {
 
@@ -50,10 +51,23 @@ public final class BackendClient {
             return t;
           });
 
-  private final Map<String, ActiveClient> activeClients = new ConcurrentHashMap<>();
+  private final List<Consumer<Account>> accountListeners = new CopyOnWriteArrayList<>();
   private volatile Account account;
   private volatile WebSocket webSocket;
   private volatile String pendingPairCode;
+
+  public Account account() {
+    return account;
+  }
+
+  /**
+   * Notified on the WebSocket thread. The listener is called once immediately with the current
+   * account.
+   */
+  public void addAccountListener(Consumer<Account> listener) {
+    accountListeners.add(listener);
+    listener.accept(account);
+  }
 
   public interface StatusListener {
     void onConnectionStateChanged(boolean connectedToBackend);
@@ -183,25 +197,17 @@ public final class BackendClient {
         /* 대기 — 웹에서 새 링크를 다시 보내주길 기다린다 */
       }
       case "token" ->
-          account =
+          setAccount(
               new Account(
                   UUID.fromString(obj.get("uuid").getAsString()),
                   obj.get("name").getAsString(),
                   obj.get("accessToken").getAsString(),
-                  parseSigningCert(obj));
+                  parseSigningCert(obj)));
       case "clear-account" -> clearAccount();
       case "unpaired" -> clearPairing();
-      case "connect" ->
-          handleConnect(
-              obj.get("serverId").getAsString(),
-              obj.get("attemptId").getAsLong(),
-              obj.get("host").getAsString(),
-              obj.get("port").getAsInt(),
-              obj.has("protocol") ? obj.get("protocol").getAsInt() : 0,
-              obj.has("forgeNetVersion") ? obj.get("forgeNetVersion").getAsInt() : -1);
-      case "disconnect" -> handleDisconnect(obj.get("serverId").getAsString());
-      case "send-chat" ->
-          handleSendChat(obj.get("serverId").getAsString(), obj.get("message").getAsString());
+      case "connect", "disconnect", "send-chat" -> {
+        // The website must not open a Minecraft socket through this app.
+      }
       default -> {
         /* 알 수 없는 메시지 타입은 무시 */
       }
@@ -235,92 +241,19 @@ public final class BackendClient {
     }
   }
 
-  private void handleConnect(
-      String serverId,
-      long attemptId,
-      String host,
-      int port,
-      int serverProtocol,
-      int forgeNetVersion) {
-    Account acc = account;
-    if (acc == null) {
-      return;
-    } // 토큰이 아직 안 왔으면(로그인 전) 할 수 있는 게 없다
-    ActiveClient previous = activeClients.get(serverId);
-    if (previous != null) {
-      if (previous.attemptId() == attemptId) {
-        return;
+  private void setAccount(Account next) {
+    account = next;
+    for (Consumer<Account> listener : accountListeners) {
+      try {
+        listener.accept(next);
+      } catch (RuntimeException ignored) {
+        // A listener must not break pairing or token delivery.
       }
-      previous.client().disconnect();
-    }
-
-    ChatClient client =
-        new ChatClient(
-            acc,
-            new ChatClient.Listener() {
-              @Override
-              public void onConnected() {
-                send(Map.of("type", "connected", "serverId", serverId, "attemptId", attemptId));
-              }
-
-              @Override
-              public void onChat(String line) {
-                send(
-                    Map.of(
-                        "type",
-                        "chat",
-                        "serverId",
-                        serverId,
-                        "username",
-                        acc.name,
-                        "message",
-                        line));
-              }
-
-              @Override
-              public void onDisconnected(String reason) {
-                removeAttempt(serverId, attemptId);
-                send(
-                    Map.of(
-                        "type",
-                        "disconnected",
-                        "serverId",
-                        serverId,
-                        "attemptId",
-                        attemptId,
-                        "reason",
-                        reason == null ? "" : reason));
-              }
-            });
-    activeClients.put(serverId, new ActiveClient(attemptId, client));
-    try {
-      client.connect(host, port, serverProtocol, forgeNetVersion);
-    } catch (Exception e) {
-      removeAttempt(serverId, attemptId);
-      send(
-          Map.of(
-              "type",
-              "disconnected",
-              "serverId",
-              serverId,
-              "attemptId",
-              attemptId,
-              "reason",
-              String.valueOf(e.getMessage())));
-    }
-  }
-
-  private void handleDisconnect(String serverId) {
-    ActiveClient active = activeClients.remove(serverId);
-    if (active != null) {
-      active.client().disconnect();
     }
   }
 
   private void clearAccount() {
-    activeClients.values().forEach(active -> active.client().disconnect());
-    activeClients.clear();
-    account = null;
+    setAccount(null);
   }
 
   private void clearPairing() {
@@ -331,19 +264,10 @@ public final class BackendClient {
     }
   }
 
-  private void handleSendChat(String serverId, String message) {
-    ActiveClient active = activeClients.get(serverId);
-    if (active != null) {
-      active.client().sendChat(message);
-    }
+  /** Visible to tests in this package. Production messages arrive on the WebSocket. */
+  void deliverForTest(String json) {
+    handleMessage(json);
   }
-
-  private void removeAttempt(String serverId, long attemptId) {
-    activeClients.computeIfPresent(
-        serverId, (ignored, active) -> active.attemptId() == attemptId ? null : active);
-  }
-
-  private record ActiveClient(long attemptId, ChatClient client) {}
 
   private final class Listener implements WebSocket.Listener {
     private final StringBuilder buffer = new StringBuilder();

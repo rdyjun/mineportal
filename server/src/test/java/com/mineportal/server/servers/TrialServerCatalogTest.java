@@ -1,7 +1,7 @@
 package com.mineportal.server.servers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -44,15 +44,21 @@ class TrialServerCatalogTest {
     List<TrialServerView> listed = catalog.list(null);
 
     assertEquals(
-        List.of(25565, 25566, 25567, 25568), listed.stream().map(TrialServerView::port).toList());
+        List.of("plaza", "survival", "wild", "minigame"),
+        listed.stream().map(TrialServerView::key).toList());
+    assertTrue(catalog.sessionIds("user-a").isEmpty());
+    assertEquals(25565, catalog.open("user-a", "plaza").orElseThrow().port);
+    assertEquals(25566, catalog.open("user-a", "survival").orElseThrow().port);
+    assertEquals(25567, catalog.open("user-a", "wild").orElseThrow().port);
+    assertEquals(25568, catalog.open("user-a", "minigame").orElseThrow().port);
     assertEquals("광장", listed.get(0).displayName());
     assertEquals("광장 — 채팅 체험 (최대 16명)", listed.get(0).motd());
     assertEquals(2, listed.get(0).playersOnline());
     assertTrue(listed.get(0).online());
     assertEquals("생존", listed.get(1).displayName());
-    assertEquals("demo-mc:25567", listed.get(2).displayName());
-    assertTrue(listed.get(0).id().startsWith("preview-"));
-    assertTrue(catalog.sessionIds("user-a").isEmpty());
+    assertEquals("야생", listed.get(2).displayName());
+    assertEquals("plaza", listed.get(0).key());
+    assertEquals("plaza", listed.get(0).id());
   }
 
   @Test
@@ -64,13 +70,18 @@ class TrialServerCatalogTest {
     TrialServerView other = catalog.list("user-b").get(0);
 
     assertEquals(first.id(), second.id());
-    assertFalse(first.id().equals(other.id()));
-    assertEquals("demo-mc", first.host());
+    assertEquals("plaza", first.id());
+    assertEquals(first.key(), other.key());
     Optional<ServerConfig> found = catalog.find("user-a", first.id());
     assertTrue(found.isPresent());
+    assertEquals("demo-mc", found.get().host);
     assertEquals(25565, found.get().port);
-    assertTrue(catalog.find("user-b", first.id()).isEmpty());
+    Optional<ServerConfig> otherServer = catalog.find("user-b", first.id());
+    assertTrue(otherServer.isPresent());
+    assertNotSame(found.get(), otherServer.get());
     assertTrue(catalog.find(null, first.id()).isEmpty());
+    assertTrue(catalog.open("user-a", "nope").isEmpty());
+    assertTrue(catalog.open(null, "plaza").isEmpty());
   }
 
   @Test

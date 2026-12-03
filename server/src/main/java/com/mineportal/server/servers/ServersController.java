@@ -51,6 +51,6 @@ public class ServersController {
     if (found.isEmpty()) {
       return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "server not found"));
     }
-    return ResponseEntity.ok(ServerSummary.of(found.get()));
+    return ResponseEntity.ok(ServerSummary.clientView(found.get()));
   }
 }

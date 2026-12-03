@@ -36,7 +36,7 @@ public class AccountSessionManager {
             .toMillis());
   }
 
-  AccountSessionManager(ApplicationEventPublisher events, long idleTimeoutMs) {
+  public AccountSessionManager(ApplicationEventPublisher events, long idleTimeoutMs) {
     this.events = events;
     this.idleTimeoutMs = idleTimeoutMs;
   }

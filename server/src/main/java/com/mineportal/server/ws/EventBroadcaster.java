@@ -108,10 +108,10 @@ public class EventBroadcaster {
 
   public void sendServersSnapshot(WebSocketSession session) {
     String ownerId = ownerIdOf(session);
-    List<ServerSummary> servers =
+    List<Object> servers =
         ownerId == null
             ? List.of()
-            : registry.listRuntimeServers(ownerId).stream().map(ServerSummary::of).toList();
+            : registry.listRuntimeServers(ownerId).stream().map(ServerSummary::clientView).toList();
     send(session, Map.of("type", "servers", "servers", servers));
   }
 

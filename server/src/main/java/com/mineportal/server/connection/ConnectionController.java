@@ -1,5 +1,6 @@
 package com.mineportal.server.connection;
 
+import com.mineportal.protocol.DemoServerKey;
 import com.mineportal.server.account.AccountSessionManager;
 import com.mineportal.server.account.AccountState;
 import com.mineportal.server.desktop.DesktopConnectionManager;
@@ -84,27 +85,33 @@ public class ConnectionController {
       return ResponseEntity.status(HttpStatus.CONFLICT)
           .body(Map.of("error", "desktop app is not connected", "code", "desktop-offline"));
     }
-    ServerConfig server = registry.getServer(id, ownerId).orElse(null);
-    if (server == null) {
-      server = openRememberedServer(ownerId, id, target, viaDesktop);
-      if (server == null) {
-        if (target != null
-            && target.host() != null
-            && !target.host().isBlank()
-            && !viaDesktop
-            && !trialAllowlist.isAllowed(
-                target.host(),
-                target.port() == null ? TrialServerAddress.DEFAULT_PORT : target.port())) {
+    ServerConfig server;
+    // 웹 체험은 앱이 붙어 있어도 릴레이로만 연다. 주소는 키의 설정값이고, 요청에 host/port가 있으면 거절한다.
+    if (!desktopOnly) {
+      if (target != null && target.namesAHost()) {
+        return ResponseEntity.badRequest()
+            .body(Map.of("error", "웹 체험 접속은 데모 서버 키만 받을 수 있어요.", "code", "trial-target-rejected"));
+      }
+      if (target != null && target.key() != null && !target.key().isBlank()) {
+        DemoServerKey bodyKey = DemoServerKey.fromWire(target.key());
+        DemoServerKey pathKey = DemoServerKey.fromWire(id);
+        if (bodyKey == null || bodyKey != pathKey) {
           return TrialServerDenial.response();
         }
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-            .body(Map.of("error", "server not found"));
       }
-    }
-    // 릴레이(체험 모드)만 allowlist를 본다. 비교 대상은 클라이언트가 보내거나 체험 목록에 있는 host/port다.
-    // SRV로 풀린 대상 호스트·포트는 여기서 보지 않는다. 데스크톱 앱이 직접 접속할 때는 제한하지 않는다.
-    if (!viaDesktop && !trialAllowlist.isAllowed(server.host, server.port)) {
-      return TrialServerDenial.response();
+      server = registry.openTrial(ownerId, id).orElse(null);
+      if (server == null || !trialAllowlist.isAllowed(server.host, server.port)) {
+        return TrialServerDenial.response();
+      }
+    } else {
+      server = registry.getServer(id, ownerId).orElse(null);
+      if (server == null) {
+        server = openRememberedServer(ownerId, id, target);
+        if (server == null) {
+          return ResponseEntity.status(HttpStatus.NOT_FOUND)
+              .body(Map.of("error", "server not found"));
+        }
+      }
     }
     if (server.isActive()) {
       if (desktopOnly && !desktopConnections.isRouted(server.id)) {
@@ -121,7 +128,7 @@ public class ConnectionController {
     AccountState account = accountSessions.get(sid);
     PingObservation observation = null;
     PingResult ping;
-    if (viaDesktop) {
+    if (desktopOnly) {
       // The user's own agent may intentionally reach a LAN address. The public backend
       // status probe can fail there; the desktop resolves and connects locally.
       ping = pingService.ping(server.host, server.port);
@@ -140,10 +147,9 @@ public class ConnectionController {
     }
     broadcaster.setStatus(server, "connecting", true);
 
-    // 이 계정에 페어링된 데스크톱 앱이 붙어있으면 실제 접속은 그 앱이 사용자 PC에서
-    // 직접 수행한다(사용자 실IP 유지) — 백엔드는 명령만 전달한다. 앱이 없으면 지금까지의
-    // 체험 모드처럼 백엔드가 직접 릴레이 접속한다.
-    if (viaDesktop) {
+    // desktopOnly일 때만 예전 제어 채널로 앱에 접속을 맡긴다. 웹 체험은 항상 이 서버의 릴레이다.
+    // 지금 데스크톱 앱은 이 명령을 쓰지 않고 PC에서 직접 접속한다.
+    if (desktopOnly) {
       desktopConnections.markRouted(server.id, attemptId);
       boolean dispatched =
           desktopConnections.send(
@@ -178,18 +184,13 @@ public class ConnectionController {
   }
 
   /**
-   * 이 PC에 저장된 서버는 서버 목록에 없다. 접속 요청에 주소가 있으면 그 세션 동안만 연결 상태를 붙든다. 허용되지 않은 체험 주소는 만들지 않고 null을 돌려,
-   * 호출부가 거절 응답을 고르게 한다.
+   * desktopOnly 요청에서, 이 PC에 저장된 서버는 목록에 없다. 접속 요청에 주소가 있으면 그 세션 동안만 연결 상태를 붙든다. 웹 체험은 이 경로를 쓰지 않는다.
    */
-  private ServerConfig openRememberedServer(
-      String ownerId, String id, ConnectTarget target, boolean viaDesktop) {
+  private ServerConfig openRememberedServer(String ownerId, String id, ConnectTarget target) {
     if (target == null || target.host() == null || target.host().isBlank()) {
       return null;
     }
     int port = target.port() == null ? TrialServerAddress.DEFAULT_PORT : target.port();
-    if (!viaDesktop && !trialAllowlist.isAllowed(target.host(), port)) {
-      return null;
-    }
     try {
       return registry.openSession(ownerId, id, target.host(), port, target.version());
     } catch (IllegalArgumentException invalid) {

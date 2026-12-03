@@ -24,5 +24,9 @@ public final class AppPaths {
     return dir().resolve("device.json");
   }
 
+  public static Path serversFile() {
+    return dir().resolve("servers.json");
+  }
+
   private AppPaths() {}
 }
