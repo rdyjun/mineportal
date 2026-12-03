@@ -56,6 +56,32 @@ class HttpServerListTransportTest {
   }
 
   @Test
+  void downloadDropsAPortThatDoesNotFitInRange() throws Exception {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/server-lists",
+        exchange -> {
+          byte[] response =
+              "{\"servers\":[{\"label\":\"Hive\",\"host\":\"play.example.com\",\"port\":4294992861,\"version\":\"auto\"}]}"
+                  .getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, response.length);
+          exchange.getResponseBody().write(response);
+          exchange.close();
+        });
+    server.start();
+    try {
+      HttpServerListTransport transport =
+          new HttpServerListTransport(
+              java.net.URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+      IOException failure =
+          assertThrows(IOException.class, () -> transport.download("0123456789AB"));
+      assertEquals("가져온 목록에 쓸 수 있는 서버가 없어요.", failure.getMessage());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void downloadDropsAHostThatIsNotAnAddress() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(

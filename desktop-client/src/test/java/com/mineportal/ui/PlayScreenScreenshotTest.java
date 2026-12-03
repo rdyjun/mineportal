@@ -47,7 +47,7 @@ class PlayScreenScreenshotTest {
             done.countDown();
           }
         });
-    assertTrue(done.await(40, TimeUnit.SECONDS), "play screenshot timed out");
+    assertTrue(done.await(90, TimeUnit.SECONDS), "play screenshot timed out");
     if (failure.get() != null) {
       throw new AssertionError(failure.get());
     }
@@ -62,7 +62,6 @@ class PlayScreenScreenshotTest {
             new DemoCatalog("plaza=127.0.0.1:25565,survival=127.0.0.1:25566"),
             new ServerListStore(dir.resolve("servers.json")),
             connector);
-    model.addReal("play.example.com:25570", "auto");
     PlayPane pane = new PlayPane(model, UiText.forLanguage("ko"), () -> {});
     Stage stage = new Stage();
     Scene scene = new Scene(pane, 1280, 820);
@@ -70,14 +69,42 @@ class PlayScreenScreenshotTest {
     stage.setScene(scene);
     stage.show();
     write(scene.snapshot(null), dir.resolve("home-modes.png"));
+    fire(scene, "체험하기");
+    if (model.place() != PlayModel.Place.TRIAL) {
+      throw new IllegalStateException("체험하기 did not open");
+    }
+    fire(scene, "홈");
 
     model.enterMulti();
     write(scene.snapshot(null), dir.resolve("login-gate.png"));
 
     pane.setAccountName("Tester");
+    write(scene.snapshot(null), dir.resolve("empty-multi.png"));
+    model.addReal("play.example.com:25570", "auto");
+    write(scene.snapshot(null), dir.resolve("server-row.png"));
+    String real =
+        model.servers().stream().filter(server -> !server.demo()).findFirst().orElseThrow().id();
+    model.renameReal(real, "아주 긴 서버 이름 ".repeat(8).trim());
+    write(scene.snapshot(null), dir.resolve("long-name.png"));
+    for (int i = 0; i < 49; i++) {
+      model.addReal("s" + i + ".example", "auto");
+    }
+    write(scene.snapshot(null), dir.resolve("many-servers.png"));
+    for (int i = 0; i < 49; i++) {
+      String host = "s" + i + ".example";
+      String id =
+          model.servers().stream()
+              .filter(server -> server.host().equals(host))
+              .findFirst()
+              .orElseThrow()
+              .id();
+      model.removeReal(id);
+    }
+
     pane.showSyncForScreenshot(
         "7K2M-9Q4R-HX3P", List.of(new ServerListMerge.Entry("Sky", "sky.example", 25571, "auto")));
     write(scene.snapshot(null), dir.resolve("sync-dialog.png"));
+    fire(scene, "닫기");
 
     model.enterTrial();
     model.connect("plaza");
@@ -85,17 +112,39 @@ class PlayScreenScreenshotTest {
     model.refreshOnline((host, port) -> port == 25565);
     write(scene.snapshot(null), dir.resolve("play-unread.png"));
 
-    model.setLayout(4);
+    model.setLayout(2);
     model.choose("plaza");
+    write(scene.snapshot(null), dir.resolve("play-split-2.png"));
+    model.setLayout(4);
     model.focus(1);
     model.choose("survival");
     model.focus(2);
-    String real =
-        model.servers().stream().filter(server -> !server.demo()).findFirst().orElseThrow().id();
     model.choose(real);
     model.connect("survival");
     connector.listener.connected();
     write(scene.snapshot(null), dir.resolve("play-split.png"));
+
+    connector.listener.disconnected("connection failed");
+    write(scene.snapshot(null), dir.resolve("reconnecting.png"));
+    model.disconnect("survival");
+    write(scene.snapshot(null), dir.resolve("disconnected.png"));
+
+    stage.setWidth(720);
+    pane.resize(720, 800);
+    model.setNarrow(true);
+    write(scene.snapshot(null), dir.resolve("narrow.png"));
+
+    PlayModel emptyTrial =
+        new PlayModel(
+            new DemoCatalog(""), new ServerListStore(dir.resolve("empty.json")), connector);
+    PlayPane emptyPane = new PlayPane(emptyTrial, UiText.forLanguage("ko"), () -> {});
+    Scene emptyScene = new Scene(emptyPane, 1280, 820);
+    ChromeTheme.apply(emptyScene);
+    stage.setScene(emptyScene);
+    stage.setWidth(1280);
+    emptyTrial.enterTrial();
+    write(emptyScene.snapshot(null), dir.resolve("empty-trial.png"));
+    emptyPane.shutdown();
     pane.shutdown();
     stage.close();
   }
@@ -109,7 +158,20 @@ class PlayScreenScreenshotTest {
     Files.createDirectories(dest);
     for (String name :
         new String[] {
-          "home-modes.png", "login-gate.png", "sync-dialog.png", "play-unread.png", "play-split.png"
+          "home-modes.png",
+          "login-gate.png",
+          "empty-multi.png",
+          "empty-trial.png",
+          "server-row.png",
+          "long-name.png",
+          "many-servers.png",
+          "sync-dialog.png",
+          "play-unread.png",
+          "play-split-2.png",
+          "play-split.png",
+          "reconnecting.png",
+          "disconnected.png",
+          "narrow.png"
         }) {
       Files.copy(dir.resolve(name), dest.resolve(name), StandardCopyOption.REPLACE_EXISTING);
     }
@@ -126,6 +188,16 @@ class PlayScreenScreenshotTest {
     buffered.setRGB(0, 0, width, height, pixels, 0, width);
     Files.createDirectories(file.getParent() == null ? Path.of(".") : file.getParent());
     ImageIO.write(buffered, "png", file.toFile());
+  }
+
+  private static void fire(Scene scene, String label) {
+    for (javafx.scene.Node node : scene.getRoot().lookupAll(".button")) {
+      if (node instanceof javafx.scene.control.Button button && label.equals(button.getText())) {
+        button.fire();
+        return;
+      }
+    }
+    throw new IllegalStateException("missing button " + label);
   }
 
   private static void startToolkit() throws Exception {

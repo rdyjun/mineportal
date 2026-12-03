@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -103,11 +106,143 @@ class PlayModelTest {
     assertEquals("connected", model.link("plaza").connectionKind());
   }
 
+  @Test
+  void savedAddressAcceptsAHostAndRejectsABadPort(@TempDir Path dir) throws Exception {
+    Recording connector = new Recording();
+    Path file = dir.resolve("servers.json");
+    PlayModel model = new PlayModel(new DemoCatalog(""), new ServerListStore(file), connector);
+    model.addReal("play.example.com", "auto");
+    assertEquals(25565, model.realEntries().get(0).port());
+    model.addReal("sky.example:25570", "1.21");
+    assertEquals(2, model.realCount());
+    for (int i = 0; i < 48; i++) {
+      model.addReal("s" + i + ".example", "auto");
+    }
+    assertEquals(50, model.realCount());
+    assertThrows(IllegalArgumentException.class, () -> model.addReal("s0.example", "auto"));
+    assertThrows(
+        IllegalArgumentException.class, () -> model.addReal("play.example.com:99999", "auto"));
+    assertThrows(
+        IllegalArgumentException.class, () -> model.addReal("https://evil.example", "auto"));
+    assertThrows(IllegalArgumentException.class, () -> model.addReal("play.example.com:0", "auto"));
+    assertThrows(IllegalArgumentException.class, () -> model.addReal("  ", "auto"));
+    assertEquals(50, model.realCount());
+    String saved = Files.readString(file);
+    assertFalse(saved.contains("99999"));
+    assertFalse(saved.contains("https"));
+
+    PlayServer sky =
+        model.servers().stream()
+            .filter(server -> "sky.example".equals(server.host()))
+            .findFirst()
+            .orElseThrow();
+    model.renameReal(sky.id(), "하늘");
+    assertEquals(
+        "하늘",
+        model.servers().stream()
+            .filter(server -> server.id().equals(sky.id()))
+            .findFirst()
+            .orElseThrow()
+            .label());
+    model.renameReal(sky.id(), " ");
+    assertEquals(
+        "sky.example:25570",
+        model.servers().stream()
+            .filter(server -> server.id().equals(sky.id()))
+            .findFirst()
+            .orElseThrow()
+            .label());
+    assertThrows(IllegalArgumentException.class, () -> model.renameReal(sky.id(), "x".repeat(260)));
+    model.removeReal(sky.id());
+    assertTrue(connector.disconnected.contains(sky.id()));
+    assertEquals(49, model.realCount());
+    assertFalse(Files.readString(file).contains("sky.example"));
+    assertThrows(IllegalArgumentException.class, () -> model.removeReal(sky.id()));
+  }
+
+  @Test
+  void chatStaysBoundedAndAnOverlongMessageIsRefused(@TempDir Path dir) {
+    Recording connector = new Recording();
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("servers.json")),
+            connector);
+    model.connect("plaza");
+    for (int i = 0; i < 600; i++) {
+      connector.listener.chat("line " + i);
+    }
+    assertEquals(500, model.room("plaza").lines().size());
+    assertEquals("line 100", model.room("plaza").lines().get(0));
+    assertFalse(model.sendChat("plaza", "x".repeat(257)));
+    assertTrue(connector.sent.isEmpty());
+    assertTrue(model.sendChat("plaza", "hello"));
+    assertEquals("hello", connector.sent.get(0));
+    assertFalse(model.sendChat("plaza", " "));
+  }
+
+  @Test
+  void droppedSocketRetriesAndThenStops(@TempDir Path dir) throws Exception {
+    Counting connector = new Counting();
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("servers.json")),
+            connector);
+    model.retryDelay(0);
+    model.retryInline();
+    model.connect("plaza");
+    assertTrue(connector.opened.await(2, TimeUnit.SECONDS));
+    connector.listener.disconnected("reset");
+    assertEquals(2, connector.calls.get());
+    connector.listener.connected();
+    assertEquals("connected", model.link("plaza").connectionKind());
+
+    Counting failing = new Counting();
+    PlayModel again =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("again.json")),
+            failing);
+    again.retryDelay(0);
+    again.retryInline();
+    again.connect("plaza");
+    assertTrue(failing.opened.await(2, TimeUnit.SECONDS));
+    for (int i = 0; i < 4; i++) {
+      failing.listener.disconnected("connection failed");
+    }
+    assertEquals(4, failing.calls.get());
+    assertEquals("error", again.link("plaza").connectionKind());
+    Thread.sleep(50);
+    assertEquals(
+        0,
+        Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> thread.isAlive() && "mineportal-reconnect".equals(thread.getName()))
+            .count());
+
+    Counting held = new Counting();
+    PlayModel stopped =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("stopped.json")),
+            held);
+    stopped.retryDelay(300);
+    stopped.connect("plaza");
+    held.listener.disconnected("reset");
+    stopped.disconnect("plaza");
+    stopped.connect("plaza");
+    Thread.sleep(500);
+    assertEquals(2, held.calls.get());
+    assertEquals("connecting", stopped.link("plaza").connectionKind());
+  }
+
   private static final class Recording implements DirectConnector {
     private String id;
     private String host;
     private int port;
     private Listener listener;
+    private final java.util.List<String> disconnected = new java.util.ArrayList<>();
+    private final java.util.List<String> sent = new java.util.ArrayList<>();
 
     @Override
     public void connect(String serverId, String host, int port, Listener listener) {
@@ -119,7 +254,7 @@ class PlayModelTest {
 
     @Override
     public void disconnect(String serverId) {
-      // The recording connector has no socket to close.
+      disconnected.add(serverId);
     }
 
     @Override
@@ -129,7 +264,39 @@ class PlayModelTest {
 
     @Override
     public void chat(String serverId, String message) {
-      // Chat delivery is not part of this recording.
+      sent.add(message);
+    }
+  }
+
+  private static final class Counting implements DirectConnector {
+    private final AtomicInteger calls = new AtomicInteger();
+    private final CountDownLatch opened = new CountDownLatch(1);
+    private final CountDownLatch retried = new CountDownLatch(1);
+    private volatile Listener listener;
+
+    @Override
+    public void connect(String serverId, String host, int port, Listener listener) {
+      this.listener = listener;
+      if (calls.incrementAndGet() == 1) {
+        opened.countDown();
+      } else {
+        retried.countDown();
+      }
+    }
+
+    @Override
+    public void disconnect(String serverId) {
+      // No socket.
+    }
+
+    @Override
+    public void disconnectAll() {
+      // No socket.
+    }
+
+    @Override
+    public void chat(String serverId, String message) {
+      // No socket.
     }
   }
 }

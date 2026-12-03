@@ -1362,11 +1362,16 @@
 
     function parseServerAddress(raw) {
       const text = String(raw || "").trim();
+      if (!text) return null;
       const split = text.lastIndexOf(":");
       if (split <= 0) return { host: text, port: 25565 };
-      const port = Number(text.slice(split + 1));
-      if (!Number.isInteger(port) || port < 1 || port > 65535) return { host: text, port: 25565 };
-      return { host: text.slice(0, split), port };
+      const suffix = text.slice(split + 1).trim();
+      if (!/^[0-9]+$/.test(suffix)) return null;
+      const port = Number(suffix);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      const host = text.slice(0, split).trim();
+      if (!host) return null;
+      return { host, port };
     }
 
     function readLocalServers() {
@@ -4011,11 +4016,17 @@
       const data = Object.fromEntries(new FormData(addServerForm).entries());
       const address = String(data.host || "").trim();
       const version = String(data.version || "").trim();
-      if (!address || address.length > 253 || !version || version.length > 64) {
+      const parsed = parseServerAddress(address);
+      const hostOk = parsed
+        && parsed.host.length <= 253
+        && /^[A-Za-z0-9._-]+$/.test(parsed.host)
+        && !parsed.host.startsWith(".")
+        && !parsed.host.endsWith(".");
+      const versionOk = /^[A-Za-z0-9._+-]+$/.test(version) && version.length <= 32;
+      if (!hostOk || !versionOk) {
         showAddServerError(t("alertAddServerFailed", { error: "host and version are required" }));
         return;
       }
-      const parsed = parseServerAddress(address);
       const duplicate = servers.some((server) =>
         String(server.host).toLowerCase() === parsed.host.toLowerCase() && Number(server.port) === parsed.port);
       if (duplicate) {

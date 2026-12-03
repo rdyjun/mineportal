@@ -31,6 +31,38 @@ test("a web trial connect sends only the closed demo key", () => {
   assert.equal(Object.hasOwn(body, "port"), false);
 });
 
+test("a plain host uses the default port and a bad port is rejected", () => {
+  const context = {
+    IS_DESKTOP: true,
+    WEB_CLIENT: false,
+    currentPlayMode: "real",
+    servers: [],
+  };
+  load(context);
+  const plain = context.parseServerAddress("play.example.com");
+  assert.equal(plain.host, "play.example.com");
+  assert.equal(plain.port, 25565);
+  const custom = context.parseServerAddress("play.example.com:25570");
+  assert.equal(custom.host, "play.example.com");
+  assert.equal(custom.port, 25570);
+  assert.equal(context.parseServerAddress("play.example.com:99999"), null);
+  assert.equal(context.parseServerAddress("https://evil.example"), null);
+  assert.equal(context.parseServerAddress(""), null);
+});
+
+test("an unknown server id does not send an address", () => {
+  const context = {
+    IS_DESKTOP: false,
+    WEB_CLIENT: true,
+    currentPlayMode: "trial",
+    servers: [{ id: "plaza", key: "plaza", host: "evil.test", port: 1, version: "auto" }],
+  };
+  load(context);
+  const missing = context.connectInit("missing");
+  assert.equal(missing.method, "POST");
+  assert.equal(missing.body, undefined);
+});
+
 test("a saved desktop server still sends its own address", () => {
   const context = {
     IS_DESKTOP: true,

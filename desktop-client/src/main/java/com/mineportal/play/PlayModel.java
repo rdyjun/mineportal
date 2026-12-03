@@ -50,6 +50,11 @@ public final class PlayModel {
   private Place place = Place.HOME;
   private boolean signedIn;
   private boolean loginGate;
+  private long retryDelayMillis = 400;
+  private boolean retryInline;
+  private final Map<String, Integer> connectAttempts = new LinkedHashMap<>();
+  private final Map<String, Integer> session = new LinkedHashMap<>();
+  private final Set<String> stopConnect = new HashSet<>();
   private Listener listener = (change, id) -> {};
 
   public PlayModel(DemoCatalog demos, ServerListStore store, DirectConnector connector) {
@@ -281,42 +286,125 @@ public final class PlayModel {
   public void addReal(String address, String version) {
     Parsed parsed = Parsed.of(address);
     String resolvedVersion = version == null || version.isBlank() ? "auto" : version.trim();
-    if (parsed.host.isEmpty() || parsed.host.length() > 253 || resolvedVersion.length() > 64) {
-      throw new IllegalArgumentException("host and version are required");
+    ServerListMerge.Entry entry =
+        parsed == null
+            ? null
+            : ServerListMerge.checked(
+                parsed.host + ":" + parsed.port, parsed.host, parsed.port, resolvedVersion);
+    if (entry == null) {
+      throw new IllegalArgumentException("invalid");
     }
     synchronized (lock) {
       for (PlayServer server : servers.values()) {
-        if (server.host().equalsIgnoreCase(parsed.host) && server.port() == parsed.port) {
+        if (ServerListMerge.key(server.host(), server.port())
+            .equals(ServerListMerge.key(entry.host(), entry.port()))) {
           throw new IllegalArgumentException("duplicate");
         }
       }
-      String label = parsed.host + ":" + parsed.port;
       remember(
           new PlayServer(
               UUID.randomUUID().toString(),
-              label,
-              parsed.host,
-              parsed.port,
-              resolvedVersion,
+              entry.label(),
+              entry.host(),
+              entry.port(),
+              entry.version(),
               false));
       store.save(realServers());
     }
     emit(Change.STRUCTURE, null);
   }
 
+  public void renameReal(String serverId, String label) {
+    synchronized (lock) {
+      PlayServer server = servers.get(serverId);
+      if (server == null || server.demo()) {
+        throw new IllegalArgumentException("invalid");
+      }
+      ServerListMerge.Entry entry =
+          ServerListMerge.checked(label, server.host(), server.port(), server.version());
+      if (entry == null) {
+        throw new IllegalArgumentException("invalid");
+      }
+      servers.put(
+          serverId,
+          new PlayServer(
+              server.id(), entry.label(), server.host(), server.port(), entry.version(), false));
+      store.save(realServers());
+    }
+    emit(Change.STRUCTURE, null);
+  }
+
+  public void removeReal(String serverId) {
+    synchronized (lock) {
+      PlayServer server = servers.get(serverId);
+      if (server == null || server.demo()) {
+        throw new IllegalArgumentException("invalid");
+      }
+      stopConnect.add(serverId);
+      session.merge(serverId, 1, Integer::sum);
+      servers.remove(serverId);
+      rooms.remove(serverId);
+      links.remove(serverId);
+      for (int i = 0; i < slots.size(); i++) {
+        if (serverId.equals(slots.get(i))) {
+          slots.set(i, null);
+        }
+      }
+      for (int i = 0; i < memory.size(); i++) {
+        if (serverId.equals(memory.get(i))) {
+          memory.set(i, null);
+        }
+      }
+      store.save(realServers());
+    }
+    connector.disconnect(serverId);
+    emit(Change.STRUCTURE, null);
+  }
+
+  /** Visible to tests so a dropped socket can be retried without waiting. */
+  void retryDelay(long millis) {
+    retryDelayMillis = Math.max(0, millis);
+  }
+
+  void retryInline() {
+    retryInline = true;
+  }
+
   public void connect(String serverId) {
+    int generation;
+    synchronized (lock) {
+      stopConnect.remove(serverId);
+      generation = session.merge(serverId, 1, Integer::sum);
+      connectAttempts.put(serverId, 0);
+    }
+    open(serverId, generation);
+  }
+
+  private boolean current(String serverId, int generation) {
+    return generation == session.getOrDefault(serverId, 0)
+        && !stopConnect.contains(serverId)
+        && servers.containsKey(serverId);
+  }
+
+  private void open(String serverId, int generation) {
     PlayServer server;
     synchronized (lock) {
-      server = servers.get(serverId);
-      if (server == null) {
+      if (!current(serverId, generation)) {
         return;
       }
+      server = servers.get(serverId);
       Link link = links.get(serverId);
-      link.status = "connecting";
+      int attempt = connectAttempts.getOrDefault(serverId, 0);
+      link.status = attempt == 0 ? "connecting" : "reconnecting";
       link.phase = "active";
       link.connected = false;
     }
     emit(Change.STATUS, serverId);
+    synchronized (lock) {
+      if (!current(serverId, generation)) {
+        return;
+      }
+    }
     connector.connect(
         serverId,
         server.host(),
@@ -324,32 +412,85 @@ public final class PlayModel {
         new DirectConnector.Listener() {
           @Override
           public void connected() {
+            synchronized (lock) {
+              if (!current(serverId, generation)) {
+                return;
+              }
+              connectAttempts.put(serverId, 0);
+            }
             mark(serverId, "connected", "active", true, null);
           }
 
           @Override
           public void chat(String line) {
+            if (!still(serverId, generation)) {
+              return;
+            }
             append(serverId, line);
           }
 
           @Override
           public void disconnected(String reason) {
-            mark(
-                serverId,
-                reason == null || reason.isBlank() ? "disconnected" : reason,
-                "closed",
-                false,
-                reason);
+            boolean retry;
+            synchronized (lock) {
+              if (!current(serverId, generation)) {
+                return;
+              }
+              int attempt = connectAttempts.getOrDefault(serverId, 0) + 1;
+              connectAttempts.put(serverId, attempt);
+              retry = attempt <= 3;
+            }
+            if (!retry) {
+              mark(serverId, "error", "closed", false, reason);
+              return;
+            }
+            mark(serverId, "reconnecting", "active", false, null);
+            if (retryInline) {
+              open(serverId, generation);
+              return;
+            }
+            Thread worker =
+                new Thread(
+                    () -> {
+                      if (retryDelayMillis > 0) {
+                        try {
+                          Thread.sleep(retryDelayMillis);
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                          return;
+                        }
+                      }
+                      open(serverId, generation);
+                    },
+                    "mineportal-reconnect");
+            worker.setDaemon(true);
+            worker.start();
           }
         });
   }
 
+  private boolean still(String serverId, int generation) {
+    synchronized (lock) {
+      return current(serverId, generation);
+    }
+  }
+
   public void disconnect(String serverId) {
+    synchronized (lock) {
+      stopConnect.add(serverId);
+      session.merge(serverId, 1, Integer::sum);
+    }
     connector.disconnect(serverId);
     mark(serverId, "disconnected", "closed", false, null);
   }
 
   public void disconnectAll() {
+    synchronized (lock) {
+      stopConnect.addAll(servers.keySet());
+      for (String id : servers.keySet()) {
+        session.merge(id, 1, Integer::sum);
+      }
+    }
     connector.disconnectAll();
     List<String> ids = new ArrayList<>();
     synchronized (lock) {
@@ -365,11 +506,13 @@ public final class PlayModel {
     }
   }
 
-  public void sendChat(String serverId, String message) {
-    if (message == null || message.isEmpty() || message.length() > 256) {
-      return;
+  public boolean sendChat(String serverId, String message) {
+    String text = message == null ? "" : message.trim();
+    if (text.isEmpty() || text.length() > 256) {
+      return false;
     }
-    connector.chat(serverId, message);
+    connector.chat(serverId, text);
+    return true;
   }
 
   public void noteStick(String serverId, boolean nearBottom) {
@@ -563,18 +706,26 @@ public final class PlayModel {
   private record Parsed(String host, int port) {
     static Parsed of(String raw) {
       String text = raw == null ? "" : raw.trim();
+      if (text.isEmpty()) {
+        return null;
+      }
       int split = text.lastIndexOf(':');
       if (split <= 0) {
         return new Parsed(text, 25565);
       }
+      String suffix = text.substring(split + 1).trim();
+      if (!suffix.chars().allMatch(Character::isDigit) || suffix.isEmpty()) {
+        return null;
+      }
       try {
-        int port = Integer.parseInt(text.substring(split + 1).trim());
+        int port = Integer.parseInt(suffix);
         if (port < 1 || port > 65535) {
-          return new Parsed(text, 25565);
+          return null;
         }
-        return new Parsed(text.substring(0, split).trim(), port);
+        String host = text.substring(0, split).trim();
+        return host.isEmpty() ? null : new Parsed(host, port);
       } catch (NumberFormatException ignored) {
-        return new Parsed(text, 25565);
+        return null;
       }
     }
   }

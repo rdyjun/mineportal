@@ -151,6 +151,51 @@ class ServerListShareTest {
   }
 
   @Test
+  void fortyServersAreStoredAndTheNextOneIsRefused(@TempDir Path dir) throws Exception {
+    ManualClock clock = new ManualClock(Instant.parse("2026-12-03T00:00:00Z"));
+    ServerListShareStore store = new ServerListShareStore(dir.resolve("lists.db"), clock);
+    MockMvc mvc = mvc(store, clock, ShareRateLimiter.production(clock));
+    StringBuilder body = new StringBuilder("{\"servers\":[");
+    for (int i = 0; i < 40; i++) {
+      if (i > 0) {
+        body.append(',');
+      }
+      body.append("{\"host\":\"s").append(i).append(".example\",\"port\":25565}");
+    }
+    body.append("]}");
+    String forty = body.toString();
+    MvcResult created =
+        mvc.perform(
+                post("/api/server-lists")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body.toString()))
+            .andExpect(status().isCreated())
+            .andReturn();
+    String code =
+        new ObjectMapper()
+            .readTree(created.getResponse().getContentAsString())
+            .get("code")
+            .asText();
+    clock.advance(Duration.ofDays(6));
+    mvc.perform(get("/api/server-lists/" + code))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.servers.length()").value(40));
+    clock.advance(Duration.ofDays(1));
+    mvc.perform(get("/api/server-lists/" + ShareCode.canonical(code)))
+        .andExpect(status().isNotFound());
+    String tooMany = forty.replace("]}", ",{\"host\":\"extra.example\",\"port\":25565}]}");
+    mvc.perform(post("/api/server-lists").contentType(MediaType.APPLICATION_JSON).content(tooMany))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("share-invalid"));
+    mvc.perform(
+            post("/api/server-lists")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"servers\":[]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("share-invalid"));
+  }
+
+  @Test
   void oversizedBodyIsRefused(@TempDir Path dir) throws Exception {
     ManualClock clock = new ManualClock(Instant.parse("2026-12-03T00:00:00Z"));
     ServerListShareStore store = new ServerListShareStore(dir.resolve("lists.db"), clock);

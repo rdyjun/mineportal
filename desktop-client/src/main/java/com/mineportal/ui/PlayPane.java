@@ -22,6 +22,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -189,7 +190,7 @@ public final class PlayPane extends BorderPane {
     return builder.toString();
   }
 
-  private HBox header() {
+  private FlowPane header() {
     Label title = new Label(text.korean() ? "마인포탈" : "MinePortal");
     title.getStyleClass().add("play-title");
     accountLabel.getStyleClass().add("play-account");
@@ -219,13 +220,12 @@ public final class PlayPane extends BorderPane {
       button.setOnAction(event -> model.setLayout(count));
       layouts.getChildren().add(button);
     }
-    HBox bar =
-        new HBox(
-            10, title, home, trial, multi, layouts, accountLabel, login, syncButton, addButton);
+    FlowPane bar =
+        new FlowPane(
+            10, 8, title, home, trial, multi, layouts, accountLabel, login, syncButton, addButton);
     bar.setAlignment(Pos.CENTER_LEFT);
     bar.setPadding(new Insets(12, 16, 12, 16));
     bar.getStyleClass().add("play-header");
-    HBox.setHgrow(accountLabel, Priority.ALWAYS);
     return bar;
   }
 
@@ -449,8 +449,20 @@ public final class PlayPane extends BorderPane {
     showConfirm(false);
     syncStatus.setText(
         text.korean()
-            ? "추가 " + outcome.added() + "개, 유지 " + outcome.kept() + "개."
-            : "Added " + outcome.added() + ", kept " + outcome.kept() + ".");
+            ? "추가 "
+                + outcome.added()
+                + "개, 유지 "
+                + outcome.kept()
+                + "개, 버린 "
+                + outcome.dropped()
+                + "개."
+            : "Added "
+                + outcome.added()
+                + ", kept "
+                + outcome.kept()
+                + ", dropped "
+                + outcome.dropped()
+                + ".");
   }
 
   private void showConfirm(boolean visible) {
@@ -485,6 +497,19 @@ public final class PlayPane extends BorderPane {
 
   private void rebuildSidebar() {
     serverRows.getChildren().clear();
+    if (model.visibleServers().isEmpty()) {
+      String empty =
+          model.place() == PlayModel.Place.MULTI
+              ? (text.korean()
+                  ? "저장된 서버가 없어요. + 서버 추가로 넣으세요."
+                  : "No saved servers yet. Use + Add server.")
+              : (text.korean() ? "체험 서버가 없어요." : "No trial servers.");
+      Label label = new Label(empty);
+      label.setWrapText(true);
+      label.getStyleClass().add("play-card-copy");
+      serverRows.getChildren().add(label);
+      return;
+    }
     for (PlayServer server : model.visibleServers()) {
       serverRows.getChildren().add(serverRow(server));
     }
@@ -509,9 +534,47 @@ public final class PlayPane extends BorderPane {
     HBox indicators = new HBox(8, online, connection, badge);
     indicators.setAlignment(Pos.CENTER_LEFT);
     VBox row = new VBox(2, name, address, indicators);
+    if (!server.demo()) {
+      Button rename = new Button(text.korean() ? "이름" : "Rename");
+      rename.getStyleClass().add("play-button");
+      rename.setOnAction(event -> renameServer(server));
+      Button remove = new Button(text.korean() ? "삭제" : "Delete");
+      remove.getStyleClass().add("play-button");
+      remove.setOnAction(
+          event -> {
+            if (!"confirm".equals(remove.getUserData())) {
+              remove.setUserData("confirm");
+              remove.setText(text.korean() ? "정말 삭제" : "Confirm delete");
+              return;
+            }
+            model.removeReal(server.id());
+          });
+      HBox actions = new HBox(6, rename, remove);
+      actions.getStyleClass().add("play-row-actions");
+      row.getChildren().add(actions);
+    }
     row.getStyleClass().add("play-server-row");
     row.setOnMouseClicked(event -> model.choose(server.id()));
     return row;
+  }
+
+  private void renameServer(PlayServer server) {
+    TextInputDialog dialog = new TextInputDialog(server.label());
+    dialog.setTitle(text.korean() ? "이름 바꾸기" : "Rename");
+    dialog.setHeaderText(text.korean() ? "서버 이름" : "Server name");
+    dialog
+        .showAndWait()
+        .ifPresent(
+            value -> {
+              try {
+                model.renameReal(server.id(), value);
+              } catch (IllegalArgumentException invalid) {
+                new Alert(
+                        Alert.AlertType.WARNING,
+                        text.korean() ? "그 이름은 쓸 수 없어요." : "That name cannot be used.")
+                    .showAndWait();
+              }
+            });
   }
 
   private void rebuildGrid() {
@@ -546,7 +609,9 @@ public final class PlayPane extends BorderPane {
     Button connect = new Button(text.korean() ? "연결" : "Connect");
     connect.getStyleClass().add("play-button");
     connect.setOnAction(event -> toggle(serverId));
-    HBox head = new HBox(8, title, connect);
+    Label status = new Label();
+    status.getStyleClass().add("play-connection");
+    HBox head = new HBox(8, title, status, connect);
     head.setAlignment(Pos.CENTER_LEFT);
     HBox.setHgrow(title, Priority.ALWAYS);
     TextArea log = new TextArea();
@@ -556,17 +621,20 @@ public final class PlayPane extends BorderPane {
     VBox.setVgrow(log, Priority.ALWAYS);
     TextField input = new TextField();
     input.setPromptText(text.korean() ? "메시지" : "Message");
-    input.setOnAction(event -> send(serverId, input));
+    Label note = new Label();
+    note.getStyleClass().add("play-card-copy");
+    note.setWrapText(true);
+    input.setOnAction(event -> send(serverId, input, note));
     Button send = new Button(text.korean() ? "보내기" : "Send");
     send.getStyleClass().add("play-button");
-    send.setOnAction(event -> send(serverId, input));
+    send.setOnAction(event -> send(serverId, input, note));
     HBox composer = new HBox(8, input, send);
     HBox.setHgrow(input, Priority.ALWAYS);
-    VBox root = new VBox(8, head, log, composer);
+    VBox root = new VBox(8, head, log, composer, note);
     root.getStyleClass().add("play-slot");
     root.setPadding(new Insets(8));
     root.setOnMouseClicked(event -> model.focus(index));
-    SlotWidgets widgets = new SlotWidgets(serverId, root, log, connect);
+    SlotWidgets widgets = new SlotWidgets(serverId, root, log, connect, status);
     fillLog(widgets);
     paintConnect(widgets);
     return widgets;
@@ -603,7 +671,7 @@ public final class PlayPane extends BorderPane {
     return null;
   }
 
-  private void send(String serverId, TextField input) {
+  private void send(String serverId, TextField input, Label note) {
     if (serverId == null) {
       return;
     }
@@ -611,7 +679,11 @@ public final class PlayPane extends BorderPane {
     if (message == null || message.isBlank()) {
       return;
     }
-    model.sendChat(serverId, message.trim());
+    if (!model.sendChat(serverId, message.trim())) {
+      note.setText(text.korean() ? "메시지는 256자까지예요." : "Messages can be at most 256 characters.");
+      return;
+    }
+    note.setText("");
     input.clear();
   }
 
@@ -650,6 +722,7 @@ public final class PlayPane extends BorderPane {
   private void paintConnect(SlotWidgets widgets) {
     PlayModel.Link link = widgets.serverId == null ? null : model.link(widgets.serverId);
     boolean live = link != null && (link.connected() || "active".equals(link.phase()));
+    widgets.status.setText(connectionText(link));
     widgets.connect.setText(
         live ? (text.korean() ? "연결 해제" : "Disconnect") : (text.korean() ? "연결" : "Connect"));
   }
@@ -709,13 +782,21 @@ public final class PlayPane extends BorderPane {
               try {
                 model.addReal(value, "auto");
               } catch (IllegalArgumentException invalid) {
-                new Alert(
-                        Alert.AlertType.WARNING,
-                        text.korean() ? "서버를 추가하지 못했어요" : "Could not add that server")
+                new Alert(Alert.AlertType.WARNING, explainAdd(text.korean(), invalid.getMessage()))
                     .showAndWait();
               }
             });
   }
 
-  private record SlotWidgets(String serverId, VBox root, TextArea log, Button connect) {}
+  static String explainAdd(boolean korean, String code) {
+    if ("duplicate".equals(code)) {
+      return korean ? "이미 있는 주소예요." : "That address is already in the list.";
+    }
+    return korean
+        ? "주소 형식이 아니에요. 예: play.example.com:25565"
+        : "Use a host and optional port, such as play.example.com:25565.";
+  }
+
+  private record SlotWidgets(
+      String serverId, VBox root, TextArea log, Button connect, Label status) {}
 }

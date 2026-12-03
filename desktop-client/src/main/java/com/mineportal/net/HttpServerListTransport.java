@@ -63,15 +63,13 @@ public final class HttpServerListTransport implements ServerListTransport {
     List<ServerListMerge.Entry> entries = new ArrayList<>();
     for (var row : response.getAsJsonArray("servers")) {
       JsonObject item = row.getAsJsonObject();
-      if (!item.has("port") || !item.get("port").isJsonPrimitive()) {
+      Integer port = portOf(item);
+      if (port == null) {
         continue;
       }
       ServerListMerge.Entry entry =
           ServerListMerge.checked(
-              text(item, "label"),
-              text(item, "host"),
-              item.get("port").getAsInt(),
-              text(item, "version"));
+              text(item, "label"), text(item, "host"), port, text(item, "version"));
       if (entry != null) {
         entries.add(entry);
       }
@@ -80,6 +78,21 @@ public final class HttpServerListTransport implements ServerListTransport {
       throw new IOException("가져온 목록에 쓸 수 있는 서버가 없어요.");
     }
     return List.copyOf(entries);
+  }
+
+  private static Integer portOf(JsonObject item) {
+    if (!item.has("port") || !item.get("port").isJsonPrimitive()) {
+      return null;
+    }
+    String raw = item.get("port").getAsJsonPrimitive().getAsString();
+    if (!raw.matches("[0-9]{1,5}")) {
+      return null;
+    }
+    try {
+      return Integer.parseInt(raw);
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
   }
 
   private JsonObject send(String method, String path, String body) throws IOException {

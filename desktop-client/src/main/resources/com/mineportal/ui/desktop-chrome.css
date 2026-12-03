@@ -359,10 +359,19 @@
 .play-sidebar {
   -fx-background-color: #2b2d31;
 }
+.play-sidebar-scroll,
+.play-sidebar-scroll > .viewport {
+  -fx-background-color: #2b2d31;
+  -fx-background: #2b2d31;
+}
 .play-server-row {
   -fx-background-color: #313338;
   -fx-background-radius: 8;
   -fx-padding: 8;
+}
+.play-row-actions .button {
+  -fx-font-size: 12px;
+  -fx-padding: 2 8 2 8;
 }
 .play-slot {
   -fx-background-color: #2b2d31;
