@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "mineportal-multiplatform"
-include(":engine", ":shell", ":play-jvm", ":desktopApp", ":androidApp")
+include(":engine", ":shell", ":play-jvm", ":desktopApp", ":androidApp", ":native")
