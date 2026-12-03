@@ -38,6 +38,8 @@ pairing on macOS needs no OS protocol registration.
 artifacts with their own Java runtime, including `jdk.naming.dns` for Minecraft SRV
 lookups, so users do not install Java separately.
 Mac downloads use `MinePortal-mac-arm64.dmg`; Windows uses `MinePortal-win.zip`.
+The Compose shell in `multiplatform/` calls this same play model on desktop and Android.
+These JavaFX installers stay the Mac and Windows packages.
 The website and installers must be released together: do not deploy the download
 links until the matching release assets are available. Mac Intel is not a
 supported installer target yet; browser user agents cannot reliably distinguish
