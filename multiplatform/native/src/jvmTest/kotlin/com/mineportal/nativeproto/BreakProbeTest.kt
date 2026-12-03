@@ -8,6 +8,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -168,6 +171,44 @@ class BreakProbeTest {
             "pipes=4 [0 closed=true] [1 closed=true] [2 closed=true] [3 closed=true] signedIn=false server=null"
         rig.stop()
         assertEquals(required, actual)
+    }
+
+    @Test
+    fun deletingTheConnectedServerClosesItsSocketAndDeletingAnotherDoesNot() {
+        val rig = Rig()
+        val serverError = AtomicReference<Throwable>()
+        val up = CountDownLatch(1)
+        Thread {
+            try {
+                rig.finishPlay()
+            } catch (error: Throwable) {
+                serverError.set(error)
+            } finally {
+                up.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        val play = rig.device()
+        play.signIn(PROFILE)
+        play.enterMulti()
+        assertNull(play.addServer("friend.example:25565"))
+        assertNull(play.addServer("other.example:25565"))
+        val friend = play.servers().first { it.host == "friend.example" }.id
+        val other = play.servers().first { it.host == "other.example" }.id
+        play.connect(friend)
+        check(up.await(8, TimeUnit.SECONDS)) { "server did not finish ${serverError.get()}" }
+        assertNull(play.remove(other))
+        val game = rig.pipes[1]
+        assertFalse(game.clientClosed)
+        assertNull(play.remove(friend))
+        assertTrue(game.clientClosed)
+        val chat =
+            try {
+                play.sendChat(friend, "after-delete").toString()
+            } catch (error: Exception) {
+                error.message ?: error.javaClass.simpleName
+            }
+        rig.stop()
+        assertEquals("아직 플레이가 아니에요", chat)
     }
 
     @Test

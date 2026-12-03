@@ -116,6 +116,10 @@ class DevicePlay(
         profile = null
         accountName = null
         signedIn = false
+        if (place == DevicePlace.MULTI) {
+            place = DevicePlace.HOME
+            loginGate = false
+        }
         active?.close()
         active = null
         activeId = null
@@ -162,6 +166,11 @@ class DevicePlay(
     fun remove(serverId: String): String? {
         val server = saved.firstOrNull { it.id == serverId } ?: return "invalid"
         saved.remove(server)
+        if (activeId == serverId) {
+            active?.close()
+            active = null
+            activeId = null
+        }
         persist()
         return null
     }

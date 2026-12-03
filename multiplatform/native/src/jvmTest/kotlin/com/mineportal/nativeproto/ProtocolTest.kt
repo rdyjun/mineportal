@@ -253,6 +253,24 @@ class DeviceDirectionTest {
     }
 
     @Test
+    fun signOutFromMultiHidesTheSavedListUntilTheNextLogin() {
+        val play = device()
+        play.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        play.enterMulti()
+        assertNull(play.addServer("friend.example:25565"))
+        assertEquals("friend.example", play.servers().single().host)
+        play.signOut()
+        assertFalse(play.signedIn)
+        assertEquals(DevicePlace.HOME, play.place)
+        assertTrue(play.servers().isEmpty())
+        play.enterMulti()
+        assertTrue(play.loginGate)
+        assertTrue(play.servers().isEmpty())
+        play.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        assertEquals("friend.example", play.servers().single().host)
+    }
+
+    @Test
     fun badAddressesAndTheApiHostAreRejected() {
         val play = device()
         play.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
