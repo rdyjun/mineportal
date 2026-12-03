@@ -32,9 +32,8 @@ class TrialServersControllerTest {
         .thenReturn(
             List.of(
                 new TrialServerView(
-                    "preview-demo-mc-25565",
-                    "demo-mc",
-                    25565,
+                    "plaza",
+                    "plaza",
                     "auto",
                     "idle",
                     "idle",
@@ -48,8 +47,9 @@ class TrialServersControllerTest {
     mvc.perform(get("/api/servers/trial").requestAttr("sid", "sid-x"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].displayName").value("광장"))
-        .andExpect(jsonPath("$[0].host").value("demo-mc"))
-        .andExpect(jsonPath("$[0].port").value(25565))
+        .andExpect(jsonPath("$[0].key").value("plaza"))
+        .andExpect(jsonPath("$[0].host").doesNotExist())
+        .andExpect(jsonPath("$[0].port").doesNotExist())
         .andExpect(jsonPath("$[0].online").value(true));
   }
 }

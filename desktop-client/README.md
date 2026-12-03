@@ -1,18 +1,20 @@
 # MinePortal desktop
 
-Windows and Apple Silicon macOS GUI application. The JavaFX window uses the same
-`https://mineportal.kr/` HTML/CSS as the website, with the `MinePortalDesktop` user
-agent selecting a desktop presentation: Play opens immediately, Home and trial
-mode are hidden. Microsoft login, server lists and chat stay inside the window.
-Minecraft connections run locally through the Java connection engine. Server transfers
-stay owned by the application, retain translation and authentication, and stop on user
-cancellation. Connected state is announced only after the Minecraft Play login packet.
-An internet connection to MinePortal is required for authentication and control.
+Windows and Apple Silicon macOS GUI application. Play runs in the app: the server
+list, 1/2/4 chat panes, and Minecraft protocol sessions stay on this PC. Demo worlds
+and saved servers both connect directly. The app does not open those sockets because
+a page asked it to. Microsoft login still uses a MinePortal page so the client secret
+stays on the server. After the account token arrives, chat does not go through the
+backend.
 
-Pairing uses the existing short-lived backend code. The web page sends it through
+Pairing uses the existing short-lived backend code. The login page sends it through
 WebEngine's status event; the app accepts it only from the exact MinePortal
 origin. No privileged Java object is exposed to page scripts. Device credentials
-remain in `~/.mineportal/device.json`; Minecraft credentials stay in memory.
+remain in `~/.mineportal/device.json`, the real-server list in
+`~/.mineportal/servers.json`, and Minecraft credentials stay in memory. Demo
+addresses come from `MINEPORTAL_DEMO_SERVERS` or the bundled
+`demo-servers.properties`. The default names are the internal demo hosts, so a
+release that should reach the public demo worlds needs public addresses there.
 
 ## Build and run
 

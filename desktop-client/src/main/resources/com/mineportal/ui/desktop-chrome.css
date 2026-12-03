@@ -338,3 +338,58 @@
   -fx-max-width: 16px;
   -fx-max-height: 16px;
 }
+.play-root {
+  -fx-background-color: #1e1f22;
+}
+.play-header {
+  -fx-background-color: #2b2d31;
+}
+.play-title {
+  -fx-text-fill: #f2f3f5;
+  -fx-font-size: 16px;
+  -fx-font-weight: bold;
+}
+.play-account, .play-heading, .play-server-name, .play-slot-title {
+  -fx-text-fill: #f2f3f5;
+}
+.play-server-address, .play-connection {
+  -fx-text-fill: #b5bac1;
+  -fx-font-size: 12px;
+}
+.play-sidebar {
+  -fx-background-color: #2b2d31;
+}
+.play-server-row {
+  -fx-background-color: #313338;
+  -fx-background-radius: 8;
+  -fx-padding: 8;
+}
+.play-slot {
+  -fx-background-color: #2b2d31;
+  -fx-background-radius: 8;
+}
+.play-button, .play-layout {
+  -fx-background-color: #5865f2;
+  -fx-text-fill: white;
+  -fx-background-radius: 6;
+}
+.play-unread {
+  -fx-background-color: #da373c;
+  -fx-text-fill: white;
+  -fx-background-radius: 999;
+  -fx-padding: 1 6 1 6;
+  -fx-font-size: 11px;
+}
+.play-online.online {
+  -fx-text-fill: #23a55a;
+}
+.play-online.offline {
+  -fx-text-fill: #da373c;
+}
+.play-online.checking {
+  -fx-text-fill: #b5bac1;
+}
+.play-log {
+  -fx-control-inner-background: #1e1f22;
+  -fx-text-fill: #f2f3f5;
+}

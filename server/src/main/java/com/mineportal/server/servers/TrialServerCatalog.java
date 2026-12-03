@@ -1,23 +1,19 @@
 package com.mineportal.server.servers;
 
+import com.mineportal.protocol.DemoServerKey;
 import com.mineportal.server.status.PingResult;
 import com.mineportal.server.status.PingService;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
-/** 웹/앱 체험 모드가 고를 수 있는 서버. 출처는 설정의 체험 허용 주소이고, 사용자별 저장 목록은 만들지 않는다. 접속 상태만 계정별로 메모리에 둔다. */
+/** 웹 체험이 고를 수 있는 서버. 출처는 설정의 키→주소이고, 사용자별 저장 목록은 만들지 않는다. 접속 상태만 계정별로 메모리에 둔다. */
 @Component
 public class TrialServerCatalog {
-
-  static final int MAX_SERVERS = 4;
 
   private final TrialServerAllowlist allowlist;
   private final PingService pingService;
@@ -39,13 +35,32 @@ public class TrialServerCatalog {
     List<TrialServerView> views = new ArrayList<>();
     synchronized (mine) {
       for (AllowedAddress row : allowed) {
-        String id = trialId(userId, row.host(), row.port());
+        String id = row.key().wire();
         ServerConfig config =
             mine.computeIfAbsent(id, key -> new ServerConfig(key, row.host(), row.port(), "auto"));
-        views.add(view(config, probe(row)));
+        views.add(view(config, row.key(), probe(row)));
       }
     }
     return views;
+  }
+
+  /** 이 계정의 체험 접속을 키로 연다. 주소는 allowlist에 있는 값만 쓴다. */
+  public Optional<ServerConfig> open(String userId, String keyWire) {
+    DemoServerKey key = DemoServerKey.fromWire(keyWire);
+    if (userId == null || key == null) {
+      return Optional.empty();
+    }
+    TrialServerAllowlist.Entry entry = allowlist.byKey(key);
+    if (entry == null) {
+      return Optional.empty();
+    }
+    Map<String, ServerConfig> mine =
+        sessions.computeIfAbsent(userId, id -> new ConcurrentHashMap<>());
+    String id = key.wire();
+    ServerConfig config =
+        mine.computeIfAbsent(
+            id, ignored -> new ServerConfig(id, entry.host(), entry.port(), "auto"));
+    return Optional.of(config);
   }
 
   public Optional<ServerConfig> find(String userId, String id) {
@@ -74,11 +89,6 @@ public class TrialServerCatalog {
     }
   }
 
-  static String trialId(String userId, String host, int port) {
-    String key = userId + "\n" + host + "\n" + port;
-    return "trial-" + UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
-  }
-
   /** MOTD의 첫 줄에서 이름만 고른다. 데모 서버는 "광장 — 채팅 체험 …" 형태다. 없으면 주소. */
   static String displayName(String motd, String host, int port) {
     String plain = plainMotd(motd);
@@ -98,17 +108,9 @@ public class TrialServerCatalog {
   }
 
   private List<AllowedAddress> allowedAddresses() {
-    List<TrialServerAllowlist.Entry> rows = allowlist.entries();
-    if (rows.isEmpty()) {
-      return List.of();
-    }
     List<AllowedAddress> allowed = new ArrayList<>();
-    for (TrialServerAllowlist.Entry row : rows) {
-      allowed.add(new AllowedAddress(row.host(), row.port()));
-    }
-    allowed.sort(Comparator.comparingInt(AllowedAddress::port).thenComparing(AllowedAddress::host));
-    if (allowed.size() > MAX_SERVERS) {
-      return List.copyOf(allowed.subList(0, MAX_SERVERS));
+    for (TrialServerAllowlist.Entry row : allowlist.entries()) {
+      allowed.add(new AllowedAddress(row.key(), row.host(), row.port()));
     }
     return List.copyOf(allowed);
   }
@@ -123,34 +125,41 @@ public class TrialServerCatalog {
 
   private static TrialServerView preview(AllowedAddress row, PingResult ping) {
     return new TrialServerView(
-        "preview-" + row.host() + "-" + row.port(),
-        row.host(),
-        row.port(),
+        row.key().wire(),
+        row.key().wire(),
         "auto",
         "idle",
         "idle",
         false,
-        displayName(ping.motd(), row.host(), row.port()),
+        shownName(row.key(), ping.motd(), row.host(), row.port()),
         plainMotd(ping.motd()),
         ping.online(),
         ping.playersOnline(),
         ping.playersMax());
   }
 
-  private static TrialServerView view(ServerConfig config, PingResult ping) {
+  private static TrialServerView view(ServerConfig config, DemoServerKey key, PingResult ping) {
     return new TrialServerView(
         config.id,
-        config.host,
-        config.port,
+        key.wire(),
         config.version,
         config.status,
         config.phase(),
         config.connected(),
-        displayName(ping.motd(), config.host, config.port),
+        shownName(key, ping.motd(), config.host, config.port),
         plainMotd(ping.motd()),
         ping.online(),
         ping.playersOnline(),
         ping.playersMax());
+  }
+
+  /** 모트가 없으면 내부 주소 대신 키의 표시 이름을 쓴다. 응답에 host를 넣지 않기 위해서다. */
+  private static String shownName(DemoServerKey key, String motd, String host, int port) {
+    String fromMotd = displayName(motd, host, port);
+    if ((host + ":" + port).equals(fromMotd)) {
+      return key.label();
+    }
+    return fromMotd;
   }
 
   private static String plainMotd(String motd) {
@@ -170,7 +179,7 @@ public class TrialServerCatalog {
     return hyphen > 0 ? hyphen : -1;
   }
 
-  private record AllowedAddress(String host, int port) {}
+  private record AllowedAddress(DemoServerKey key, String host, int port) {}
 
   /** 테스트에서 허용 목록이 비었는지 구분하려고 둔 조회. 외부 응답에는 쓰지 않는다. */
   Set<String> sessionIds(String userId) {

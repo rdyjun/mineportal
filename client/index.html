@@ -1409,7 +1409,14 @@
 
     function connectInit(serverId) {
       const server = servers.find((item) => item.id === serverId);
-      if (usesTrialCatalog() || !server) return { method: "POST" };
+      if (!server) return { method: "POST" };
+      if (usesTrialCatalog()) {
+        return {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: server.key || server.id }),
+        };
+      }
       return {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2306,7 +2313,9 @@
     });
 
     function serverLabel(s) {
-      return s.displayName || (s.host + ":" + s.port);
+      if (s.displayName) return s.displayName;
+      if (!s.host) return s.key || s.id || "";
+      return s.host + ":" + s.port;
     }
 
     // CONNECTION_KIND_START

@@ -87,4 +87,9 @@ public class ServerRegistry {
   public List<TrialServerView> listTrialServers(String userId) {
     return trialCatalog.list(userId);
   }
+
+  /** 웹 체험 접속. 키에 해당하는 설정 주소만 연다. 모르는 키면 비어 있다. */
+  public Optional<ServerConfig> openTrial(String userId, String key) {
+    return trialCatalog.open(userId, key);
+  }
 }

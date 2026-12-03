@@ -35,6 +35,7 @@ import java.net.InetAddress;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -119,31 +120,8 @@ class ConnectionControllerTest {
   }
 
   @Test
-  void legacyBrowserRequestStillUsesPublicProbe() throws Exception {
-    when(ping.observePublic(server.host, server.port))
-        .thenThrow(new java.net.UnknownHostException("unresolved test address"));
-
-    mvc.perform(post("/api/servers/server-a/connect").requestAttr("sid", "sid-a"))
-        .andExpect(status().isBadRequest());
-
-    verify(ping).observePublic(server.host, server.port);
-  }
-
-  @Test
-  void relayConnectRejectsServerMissingFromAllowlistBeforeProbing() throws Exception {
-    when(allowlist.isAllowed(server.host, server.port)).thenReturn(false);
-
-    mvc.perform(post("/api/servers/server-a/connect").requestAttr("sid", "sid-a"))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value(TrialServerDenial.CODE))
-        .andExpect(jsonPath("$.error").value(TrialServerDenial.MESSAGE));
-
-    assertFalse(server.isActive());
-    verifyNoInteractions(ping, relay);
-  }
-
-  @Test
-  void relayConnectComparesTheUserHostNotTheSrvTarget() throws Exception {
+  void relayConnectUsesTheConfiguredKeyAndNotAClientHost() throws Exception {
+    when(registry.openTrial("owner-a", "plaza")).thenReturn(Optional.of(server));
     ResolvedEndpoint endpoint =
         new ResolvedEndpoint(
             "example.test",
@@ -157,12 +135,88 @@ class ConnectionControllerTest {
             new PingService.PingObservation(
                 PingResult.online(1, 20, "hello", "1.21", 767, null), endpoint));
 
-    mvc.perform(post("/api/servers/server-a/connect").requestAttr("sid", "sid-a"))
+    mvc.perform(
+            post("/api/servers/plaza/connect")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"key\":\"plaza\"}")
+                .requestAttr("sid", "sid-a"))
         .andExpect(status().isOk());
 
     verify(allowlist).isAllowed("example.test", 25565);
     verify(allowlist, never()).isAllowed(eq("edge.example.test"), anyInt());
     verify(relay).connect(eq(server), any(), any(), eq(endpoint), anyLong());
+    verify(desktop, never()).send(anyString(), anyMap());
+  }
+
+  @Test
+  void relayRejectsAClientSuppliedHostBeforeOpeningAnything() throws Exception {
+    mvc.perform(
+            post("/api/servers/plaza/connect")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"key\":\"plaza\",\"host\":\"evil.test\",\"port\":25565}")
+                .requestAttr("sid", "sid-a"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("trial-target-rejected"));
+
+    verify(registry, never()).openTrial(anyString(), anyString());
+    verifyNoInteractions(ping, relay);
+    verify(desktop, never()).send(anyString(), anyMap());
+  }
+
+  @Test
+  void relayRejectsAnUnknownKeyAndAKeyThatDoesNotMatchThePath() throws Exception {
+    when(registry.openTrial("owner-a", "nope")).thenReturn(Optional.empty());
+
+    mvc.perform(post("/api/servers/nope/connect").requestAttr("sid", "sid-a"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value(TrialServerDenial.CODE));
+
+    mvc.perform(
+            post("/api/servers/plaza/connect")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"key\":\"survival\"}")
+                .requestAttr("sid", "sid-a"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value(TrialServerDenial.CODE));
+
+    verify(registry, never()).openTrial("owner-a", "plaza");
+    verifyNoInteractions(ping, relay);
+  }
+
+  @Test
+  void relayStaysOnTheBackendEvenWhenADesktopAppIsPaired() throws Exception {
+    when(desktop.isConnected("owner-a")).thenReturn(true);
+    when(registry.openTrial("owner-a", "plaza")).thenReturn(Optional.of(server));
+    ResolvedEndpoint endpoint =
+        new ResolvedEndpoint(
+            "example.test",
+            25565,
+            "example.test",
+            25565,
+            InetAddress.getByName("203.0.113.10"),
+            false);
+    when(ping.observePublic(server.host, server.port))
+        .thenReturn(new PingService.PingObservation(PingResult.offline("down"), endpoint));
+
+    mvc.perform(post("/api/servers/plaza/connect").requestAttr("sid", "sid-a"))
+        .andExpect(status().isOk());
+
+    verify(relay).connect(eq(server), any(), any(), any(), anyLong());
+    verify(desktop, never()).send(anyString(), anyMap());
+  }
+
+  @Test
+  void relayConnectRejectsServerMissingFromAllowlistBeforeProbing() throws Exception {
+    when(registry.openTrial("owner-a", "plaza")).thenReturn(Optional.of(server));
+    when(allowlist.isAllowed(server.host, server.port)).thenReturn(false);
+
+    mvc.perform(post("/api/servers/plaza/connect").requestAttr("sid", "sid-a"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value(TrialServerDenial.CODE))
+        .andExpect(jsonPath("$.error").value(TrialServerDenial.MESSAGE));
+
+    assertFalse(server.isActive());
+    verifyNoInteractions(ping, relay);
   }
 
   @Test
