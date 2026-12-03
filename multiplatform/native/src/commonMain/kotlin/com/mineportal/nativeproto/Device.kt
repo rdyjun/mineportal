@@ -206,6 +206,19 @@ class DevicePlay(
         dials++
         try {
             val play = session.connect(server.host, server.port, account)
+            if (!signedIn) {
+                play.close()
+                server.connected = false
+                server.status = "idle"
+                return
+            }
+            active?.close()
+            (demoServers + saved).forEach { other ->
+                if (other.id != server.id && other.connected) {
+                    other.connected = false
+                    other.status = "idle"
+                }
+            }
             server.connected = true
             server.status = "play"
             active = play

@@ -66,7 +66,10 @@ internal fun configCookieResponse(key: String): ByteArray =
 
 internal fun confirmTeleport(id: Int): ByteArray = Buf.frame(Buf.varInt(0x00) + Buf.varInt(id))
 
-internal fun keepAliveReply(id: Long): ByteArray = Buf.frame(byteArrayOf(0x18) + long(id))
+internal fun keepAliveReply(id: Long, packetId: Int = 0x18): ByteArray =
+    Buf.frame(byteArrayOf(packetId.toByte()) + long(id))
+
+internal fun knownPacksResponse(): ByteArray = Buf.frame(byteArrayOf(0x07, 0x00))
 
 /** Command without the leading slash. Packet 0x04 is only the command string. */
 internal fun chatCommand(command: String): ByteArray = Buf.frame(byteArrayOf(0x04) + Buf.string(command))
@@ -125,7 +128,9 @@ internal fun protocolField(json: String): Int {
 internal sealed interface PlayPacket {
     data class Chat(val text: String) : PlayPacket
 
-    data class KeepAlive(val id: Long) : PlayPacket
+    data class KeepAlive(val id: Long, val replyId: Int) : PlayPacket
+
+    data object KnownPacks : PlayPacket
 
     data class Teleport(val id: Int) : PlayPacket
 
@@ -165,13 +170,14 @@ internal fun classify(phase: Phase, payload: ByteArray): PlayPacket {
                 0x02 -> PlayPacket.Disconnect(readText(buf.read(buf.remaining())))
                 0x00 -> PlayPacket.Cookie(buf.readString(32767), configuration = true)
                 0x03 -> PlayPacket.FinishConfiguration
-                0x04 -> PlayPacket.KeepAlive(buf.readLong())
+                0x04 -> PlayPacket.KeepAlive(buf.readLong(), 0x04)
+                0x0E -> PlayPacket.KnownPacks
                 else -> PlayPacket.Ignored
             }
         Phase.PLAY ->
             when (id) {
                 0x1D -> PlayPacket.Disconnect(readText(buf.read(buf.remaining())))
-                0x26 -> PlayPacket.KeepAlive(buf.readLong())
+                0x26 -> PlayPacket.KeepAlive(buf.readLong(), 0x18)
                 0x40 -> PlayPacket.Teleport(teleportId(buf))
                 0x6C -> {
                     val text = readText(buf.read(buf.remaining() - 1))

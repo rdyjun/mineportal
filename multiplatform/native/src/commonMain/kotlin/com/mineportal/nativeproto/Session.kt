@@ -107,7 +107,8 @@ class NativeSession(
                     wire.writeFramed(finishConfigurationAck())
                     phase = Phase.PLAY
                 }
-                is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id))
+                is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id, packet.replyId))
+                PlayPacket.KnownPacks -> wire.writeFramed(knownPacksResponse())
                 else -> Unit
             }
         }
@@ -166,7 +167,7 @@ class PlayChannel(private val wire: Wire, private val now: () -> Long) {
         }
         when (val packet = classify(Phase.PLAY, wire.readPacket())) {
             is PlayPacket.Chat -> lines.add(packet.text)
-            is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id))
+            is PlayPacket.KeepAlive -> wire.writeFramed(keepAliveReply(packet.id, packet.replyId))
             is PlayPacket.Teleport -> wire.writeFramed(confirmTeleport(packet.id))
             is PlayPacket.Disconnect -> disconnectReason = packet.reason
             else -> Unit
