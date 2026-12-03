@@ -411,6 +411,12 @@ public final class PlayModel {
         server.port(),
         new DirectConnector.Listener() {
           @Override
+          public boolean accept() {
+            synchronized (lock) {
+              return current(serverId, generation);
+            }
+          }
+
           public void connected() {
             synchronized (lock) {
               if (!current(serverId, generation)) {

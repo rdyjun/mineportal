@@ -236,6 +236,24 @@ class PlayModelTest {
     assertEquals("connecting", stopped.link("plaza").connectionKind());
   }
 
+  @Test
+  void disconnectRejectsTheOpenAttemptAndANewConnectAcceptsIt(@TempDir Path dir) {
+    Counting connector = new Counting();
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("servers.json")),
+            connector);
+    model.connect("plaza");
+    assertTrue(connector.listener.accept());
+    model.disconnect("plaza");
+    assertFalse(connector.listener.accept());
+    connector.listener.connected();
+    assertEquals("disconnected", model.link("plaza").connectionKind());
+    model.connect("plaza");
+    assertTrue(connector.listener.accept());
+  }
+
   private static final class Recording implements DirectConnector {
     private String id;
     private String host;
