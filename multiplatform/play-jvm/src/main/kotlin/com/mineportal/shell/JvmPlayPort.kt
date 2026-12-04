@@ -94,17 +94,17 @@ class JvmPlayPort(
         serverId: String,
         message: String,
     ): ChatSend {
-        val text = message.trim()
-        if (text.isEmpty()) {
-            return ChatSend.Empty
-        }
-        if (text.length > 256) {
-            notice = copy.tooLong
-            state.value = read()
-            return ChatSend.TooLong
+        when (classifyChat(message)) {
+            ChatSend.Empty -> return ChatSend.Empty
+            ChatSend.TooLong -> {
+                notice = copy.tooLong
+                state.value = read()
+                return ChatSend.TooLong
+            }
+            ChatSend.Sent -> Unit
         }
         notice = null
-        model.sendChat(serverId, text)
+        model.sendChat(serverId, message.trim())
         state.value = read()
         return ChatSend.Sent
     }

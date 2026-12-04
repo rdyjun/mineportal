@@ -31,5 +31,10 @@ open a socket. `engine` compiles the desktop and shared Java sources. It does no
 limited to that count. `PlayLimits.MAX_CHAT` (256) is the chat cap for the desktop model and
 the web chat route.
 
-The iPhone protocol module is added on the iOS pull request. It cannot link MCProtocolLib, so
-it does not depend on `shared`, `engine`, or `shell`.
+## iOS
+
+`:native` speaks protocol 767. `shell` `iosMain` is the only source set that depends on it.
+`commonMain` does not. `:native` does not depend on `shell`, `engine`, or the Java `shared`
+sources, because MCProtocolLib cannot be linked into an iOS binary. `PlayRules` repeats the
+Java limits, and `RulesAgreeTest` fails when the two copies disagree. A device list on the
+phone is also not capped at `MAX_SHARED_SERVERS`.

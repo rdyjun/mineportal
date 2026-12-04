@@ -53,5 +53,6 @@ IP 제한 서버에서도 안정적으로 동작해요.
 정식 클라이언트가 접속한 것과 다르지 않게 보여요.
 
 Mac과 Windows 설치본은 기존 JavaFX 앱입니다. 같은 플레이 모델을 쓰는 Compose 셸은
-Mac, Windows, Android에서 돌고, iOS는 별도 프로토콜 경로를 씁니다. 실행 방법은
+Mac, Windows, Android는 MCProtocolLib으로 서버에 직접 붙습니다. iPhone은 프로토콜 767
+(Java 1.21.1)만 기기에서 직접 말합니다. 실행 방법은
 [multiplatform/README.md](multiplatform/README.md)에 있습니다.

@@ -9,6 +9,12 @@ plugins {
 
 kotlin {
     jvm()
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { ios ->
+        ios.binaries.framework {
+            baseName = "MinePortalShell"
+            isStatic = true
+        }
+    }
     android {
         namespace = "com.mineportal.shell"
         compileSdk = 37
@@ -27,6 +33,9 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        iosMain.dependencies {
+            implementation(project(":native"))
         }
     }
 }
