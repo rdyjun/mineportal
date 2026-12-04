@@ -80,6 +80,7 @@ Disconnect ==
   /\ present /\ ~loggedOut
   /\ Stop(loggedOut, present)
 
+\* Delete is also a replace-import that drops the connected row.
 Delete ==
   /\ present
   /\ Stop(loggedOut, FALSE)

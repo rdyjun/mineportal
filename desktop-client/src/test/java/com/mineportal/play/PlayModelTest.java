@@ -176,8 +176,10 @@ class PlayModelTest {
     assertEquals("line 100", model.room("plaza").lines().get(0));
     assertFalse(model.sendChat("plaza", "x".repeat(257)));
     assertTrue(connector.sent.isEmpty());
+    assertTrue(model.sendChat("plaza", "x".repeat(PlayLimits.MAX_CHAT)));
+    assertEquals(PlayLimits.MAX_CHAT, connector.sent.get(0).length());
     assertTrue(model.sendChat("plaza", "hello"));
-    assertEquals("hello", connector.sent.get(0));
+    assertEquals("hello", connector.sent.get(1));
     assertFalse(model.sendChat("plaza", " "));
   }
 
