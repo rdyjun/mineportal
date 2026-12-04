@@ -2,6 +2,9 @@ package com.mineportal.shell
 
 import com.mineportal.nativeproto.ChatResult
 import com.mineportal.nativeproto.MAX_CHAT
+import com.mineportal.nativeproto.MAX_HOST_CHARS
+import com.mineportal.nativeproto.MAX_SHARED_SERVERS
+import com.mineportal.nativeproto.MAX_VERSION_CHARS
 import com.mineportal.nativeproto.acceptedVersion
 import com.mineportal.nativeproto.chatDecision
 import com.mineportal.nativeproto.parseAddress
@@ -19,6 +22,9 @@ class RulesAgreeTest {
     fun chatLimitsAgreeOnTheInclusiveBoundary() {
         assertEquals(PlayLimits.MAX_CHAT, MAX_CHAT)
         assertEquals(MAX_CHAT, MAX_CHAT_CHARS)
+        assertEquals(ServerListMerge.MAX_SHARED_SERVERS, MAX_SHARED_SERVERS)
+        assertEquals(ServerListMerge.MAX_HOST, MAX_HOST_CHARS)
+        assertEquals(ServerListMerge.MAX_VERSION, MAX_VERSION_CHARS)
         assertEquals(ChatResult.EMPTY, chatDecision("  "))
         assertEquals(ChatSend.Empty, classifyChat("  "))
         assertEquals(ChatResult.SENT, chatDecision("x".repeat(MAX_CHAT)))

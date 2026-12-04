@@ -3,6 +3,14 @@ package com.mineportal.nativeproto
 /** Same chat cap as {@code com.mineportal.play.PlayLimits#MAX_CHAT}. */
 const val MAX_CHAT = 256
 
+/** Same share upload cap as {@code ServerListMerge.MAX_SHARED_SERVERS}. A device list is not capped. */
+const val MAX_SHARED_SERVERS = 40
+
+/** Same host and version limits as {@code ServerListMerge}. */
+const val MAX_HOST_CHARS = 253
+
+const val MAX_VERSION_CHARS = 32
+
 const val SHARE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 data class ParsedAddress(val host: String, val port: Int)
@@ -18,7 +26,7 @@ fun chatDecision(raw: String): ChatResult {
 
 fun acceptedVersion(version: String): String? {
     val resolved = version.trim().ifBlank { "auto" }
-    if (resolved.length > 32 || !resolved.matches(Regex("[A-Za-z0-9._+-]+"))) {
+    if (resolved.length > MAX_VERSION_CHARS || !resolved.matches(Regex("[A-Za-z0-9._+-]+"))) {
         return null
     }
     return resolved
@@ -75,7 +83,7 @@ internal fun checked(host: String, port: Int): String? {
     if (port !in 1..65535) {
         return null
     }
-    if (host.isEmpty() || host.length > 253 || !host.matches(Regex("[A-Za-z0-9._-]+"))) {
+    if (host.isEmpty() || host.length > MAX_HOST_CHARS || !host.matches(Regex("[A-Za-z0-9._-]+"))) {
         return null
     }
     if (host.startsWith(".") || host.endsWith(".")) {

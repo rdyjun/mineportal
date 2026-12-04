@@ -551,6 +551,21 @@ class DeviceDirectionTest {
     }
 
     @Test
+    fun localListStoresOnePastTheShareCapAndRejectsADuplicate() {
+        val play = device()
+        play.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        play.enterMulti()
+        val pastShareCap = MAX_SHARED_SERVERS + 1
+        for (i in 0 until pastShareCap) {
+            assertNull(play.addServer("s$i.example"))
+        }
+        assertEquals(pastShareCap, play.servers().size)
+        assertEquals("duplicate", play.addServer("s0.example"))
+        assertEquals("invalid", play.addServer("s$pastShareCap.example:0"))
+        assertEquals(pastShareCap, play.servers().size)
+    }
+
+    @Test
     fun badAddressesAndTheApiHostAreRejected() {
         val play = device()
         play.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
