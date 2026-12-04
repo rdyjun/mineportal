@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.mineportal.play.PlayLimits;
 import com.mineportal.protocol.MinecraftAddressResolver.ResolvedEndpoint;
 import com.mineportal.server.account.AccountSessionManager;
 import com.mineportal.server.account.AccountState;
@@ -234,5 +236,32 @@ class ConnectionControllerTest {
     verify(allowlist, never()).isAllowed(anyString(), anyInt());
     verify(desktop).send(eq("owner-a"), argThat(command -> "connect".equals(command.get("type"))));
     verifyNoInteractions(relay);
+  }
+
+  @Test
+  void chatAcceptsTheSharedLimitAndRejectsEmptyOrOnePastIt() throws Exception {
+    when(desktop.isRouted("server-a")).thenReturn(true);
+    when(desktop.send(eq("owner-a"), anyMap())).thenReturn(true);
+    String accepted = "x".repeat(PlayLimits.MAX_CHAT);
+    mvc.perform(
+            post("/api/servers/server-a/chat")
+                .requestAttr("sid", "sid-a")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"" + accepted + "\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            post("/api/servers/server-a/chat")
+                .requestAttr("sid", "sid-a")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"" + accepted + "x\"}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            post("/api/servers/server-a/chat")
+                .requestAttr("sid", "sid-a")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"\"}"))
+        .andExpect(status().isBadRequest());
+    verify(desktop, times(1)).send(eq("owner-a"), anyMap());
+    verify(relay, never()).sendChat(anyString(), anyString());
   }
 }

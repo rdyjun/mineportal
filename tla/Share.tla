@@ -66,6 +66,8 @@ ChooseIncoming ==
 
 Has(seq, key) == \E i \in 1..Len(seq) : seq[i] = key
 
+\* Len >= 3 only bounds this model. The product share cap is 40
+\* (ServerListMerge.MAX_SHARED_SERVERS). A device list is not capped by that number.
 Add(seq, key) ==
   IF Len(seq) >= 3 THEN seq
   ELSE IF DEDUPE /\ Has(seq, key) THEN seq

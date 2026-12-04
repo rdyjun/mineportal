@@ -6,6 +6,9 @@ with MCProtocolLib on the device. The MinePortal backend is used for Microsoft l
 pairing, and the 7-day server-list code only. A Minecraft host equal to the API host is
 rejected before a socket opens.
 
+Module direction is in [ARCHITECTURE.md](ARCHITECTURE.md). The Compose UI does not call
+`PlayModel` itself. `play-jvm` is the JVM adapter.
+
 The JavaFX app in `desktop-client/` remains the Mac and Windows installer. Its package
 workflow is unchanged.
 

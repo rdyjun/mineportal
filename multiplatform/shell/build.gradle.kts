@@ -26,10 +26,10 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.coroutines.core)
-            implementation("org.jetbrains.compose.runtime:runtime:1.13.0")
-            implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
-            implementation("org.jetbrains.compose.material3:material3:1.13.0")
-            implementation("org.jetbrains.compose.ui:ui:1.13.0")
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

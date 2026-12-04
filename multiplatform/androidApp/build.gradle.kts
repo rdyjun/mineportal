@@ -58,6 +58,6 @@ dependencies {
     implementation(project(":shell"))
     implementation(project(":play-jvm"))
     implementation(libs.activity.compose)
-    implementation("org.jetbrains.compose.material3:material3:1.13.0")
-    implementation("org.jetbrains.compose.ui:ui:1.13.0")
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
 }

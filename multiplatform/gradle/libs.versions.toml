@@ -6,12 +6,33 @@ coroutines = "1.10.2"
 activity = "1.11.0"
 junit = "5.11.4"
 junit-launcher = "1.11.4"
+mcprotocollib = "26.1-SNAPSHOT"
+minecraft-auth = "4.1.1"
+adventure = "4.17.0"
+gson = "2.11.0"
+slf4j = "2.0.16"
+viaversion = "5.12.2"
+guava = "33.4.8-jre"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-launcher" }
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
+compose-desktop = { module = "org.jetbrains.compose.desktop:desktop-jvm", version.ref = "compose" }
+compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "compose" }
+mc-protocol = { module = "org.geysermc.mcprotocollib:protocol", version.ref = "mcprotocollib" }
+minecraft-auth-lib = { module = "net.raphimc:MinecraftAuth", version.ref = "minecraft-auth" }
+adventure-plain = { module = "net.kyori:adventure-text-serializer-plain", version.ref = "adventure" }
+gson-lib = { module = "com.google.code.gson:gson", version.ref = "gson" }
+slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
+viaversion-common = { module = "com.viaversion:viaversion-common", version.ref = "viaversion" }
+viabackwards-common = { module = "com.viaversion:viabackwards-common", version.ref = "viaversion" }
+guava-lib = { module = "com.google.guava:guava", version.ref = "guava" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

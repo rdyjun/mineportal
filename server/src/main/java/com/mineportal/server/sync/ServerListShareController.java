@@ -129,7 +129,9 @@ public class ServerListShareController {
       return null;
     }
     JsonNode servers = body.get("servers");
-    if (!servers.isArray() || servers.isEmpty() || servers.size() > ServerListMerge.MAX_SERVERS) {
+    if (!servers.isArray()
+        || servers.isEmpty()
+        || servers.size() > ServerListMerge.MAX_SHARED_SERVERS) {
       return null;
     }
     List<ServerListMerge.Entry> entries = new ArrayList<>();

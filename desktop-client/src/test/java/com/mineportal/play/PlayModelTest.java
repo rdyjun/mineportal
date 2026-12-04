@@ -119,6 +119,7 @@ class PlayModelTest {
       model.addReal("s" + i + ".example", "auto");
     }
     assertEquals(50, model.realCount());
+    assertTrue(model.realCount() > ServerListMerge.MAX_SHARED_SERVERS);
     assertThrows(IllegalArgumentException.class, () -> model.addReal("s0.example", "auto"));
     assertThrows(
         IllegalArgumentException.class, () -> model.addReal("play.example.com:99999", "auto"));
@@ -158,6 +159,23 @@ class PlayModelTest {
     assertEquals(49, model.realCount());
     assertFalse(Files.readString(file).contains("sky.example"));
     assertThrows(IllegalArgumentException.class, () -> model.removeReal(sky.id()));
+  }
+
+  @Test
+  void localListStoresOnePastTheShareCapAndStillRejectsADuplicate(@TempDir Path dir) {
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog(""), new ServerListStore(dir.resolve("servers.json")), new Recording());
+    int pastShareCap = ServerListMerge.MAX_SHARED_SERVERS + 1;
+    for (int i = 0; i < pastShareCap; i++) {
+      model.addReal("s" + i + ".example", "auto");
+    }
+    assertEquals(pastShareCap, model.realCount());
+    assertThrows(IllegalArgumentException.class, () -> model.addReal("s0.example", "auto"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> model.addReal("s" + pastShareCap + ".example:0", "auto"));
+    assertEquals(pastShareCap, model.realCount());
   }
 
   @Test

@@ -11,13 +11,13 @@ kotlin {
 }
 
 dependencies {
-    implementation("org.jetbrains.compose.ui:ui:1.13.0")
-    implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
-    implementation("org.jetbrains.compose.material3:material3:1.13.0")
-    implementation("org.jetbrains.compose.desktop:desktop-jvm:1.13.0")
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.desktop)
     implementation(project(":shell"))
     implementation(project(":play-jvm"))
-    testImplementation("org.jetbrains.compose.ui:ui-test-junit4:1.13.0")
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform)
 }

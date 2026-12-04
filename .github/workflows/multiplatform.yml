@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: compose-shell-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   jvm:
     name: Compose model and desktop UI
@@ -24,6 +28,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+          cache-dependency-path: |
+            multiplatform/**/*.gradle.kts
+            multiplatform/gradle/libs.versions.toml
+            multiplatform/gradle/wrapper/gradle-wrapper.properties
       - name: Test the shared shell and the JVM play port
         working-directory: multiplatform
         run: |
@@ -41,6 +49,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+          cache-dependency-path: |
+            multiplatform/**/*.gradle.kts
+            multiplatform/gradle/libs.versions.toml
+            multiplatform/gradle/wrapper/gradle-wrapper.properties
       - name: Install Android 37
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
