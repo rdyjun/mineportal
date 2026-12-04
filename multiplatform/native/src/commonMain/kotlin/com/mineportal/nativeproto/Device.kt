@@ -177,13 +177,7 @@ class DevicePlay(
 
     fun addServer(address: String, version: String = "auto"): String? {
         val parsed = parseAddress(address) ?: return "invalid"
-        if (checked(parsed.host, parsed.port) == null) {
-            return "invalid"
-        }
-        val resolved = version.trim().ifBlank { "auto" }
-        if (resolved.length > 32 || !resolved.matches(Regex("[A-Za-z0-9._+-]+"))) {
-            return "invalid"
-        }
+        val resolved = acceptedVersion(version) ?: return "invalid"
         if (saved.any { it.host.equals(parsed.host, ignoreCase = true) && it.port == parsed.port }) {
             return "duplicate"
         }
@@ -364,6 +358,14 @@ class DevicePlay(
                 saved.add(row)
             }
         }
+        if (activeId != null &&
+            saved.none { it.id == activeId } &&
+            demoServers.none { it.id == activeId }
+        ) {
+            active?.close()
+            active = null
+            activeId = null
+        }
         pendingImport = null
         persist()
     }
@@ -378,39 +380,6 @@ class DevicePlay(
 
     private var active: PlayChannel? = null
     private var activeId: String? = null
-}
-
-internal data class ParsedAddress(val host: String, val port: Int)
-
-internal fun parseAddress(raw: String?): ParsedAddress? {
-    val text = raw?.trim().orEmpty()
-    if (text.isEmpty()) {
-        return null
-    }
-    val split = text.lastIndexOf(':')
-    if (split <= 0) {
-        return checked(text, 25565)?.let { ParsedAddress(it, 25565) }
-    }
-    val suffix = text.substring(split + 1).trim()
-    if (suffix.isEmpty() || suffix.any { !it.isDigit() }) {
-        return null
-    }
-    val port = suffix.toIntOrNull() ?: return null
-    val host = text.substring(0, split).trim()
-    return checked(host, port)?.let { ParsedAddress(it, port) }
-}
-
-internal fun checked(host: String, port: Int): String? {
-    if (port !in 1..65535) {
-        return null
-    }
-    if (host.isEmpty() || host.length > 253 || !host.matches(Regex("[A-Za-z0-9._-]+"))) {
-        return null
-    }
-    if (host.startsWith(".") || host.endsWith(".")) {
-        return null
-    }
-    return host
 }
 
 data class SyncRow(val label: String, val host: String, val port: Int, val version: String)
@@ -443,36 +412,6 @@ fun downloadCall(code: String): SyncCall? {
     val canonical = shareCanonical(code) ?: return null
     return SyncCall("GET", "/api/server-lists/${shareFormat(canonical)}", null)
 }
-
-internal fun shareCanonical(typed: String?): String? {
-    if (typed == null) {
-        return null
-    }
-    val alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-    val builder = StringBuilder()
-    for (symbol in typed) {
-        var upper = symbol.uppercaseChar()
-        if (upper == '-' || upper == ' ' || upper == '\t') {
-            continue
-        }
-        if (upper == 'I' || upper == 'L') {
-            upper = '1'
-        } else if (upper == 'O') {
-            upper = '0'
-        }
-        if (upper !in alphabet) {
-            return null
-        }
-        builder.append(upper)
-        if (builder.length > 12) {
-            return null
-        }
-    }
-    return if (builder.length == 12) builder.toString() else null
-}
-
-internal fun shareFormat(canonical: String): String =
-    canonical.substring(0, 4) + "-" + canonical.substring(4, 8) + "-" + canonical.substring(8, 12)
 
 sealed interface BackendEvent {
     data class Token(val profile: Profile) : BackendEvent
@@ -580,8 +519,8 @@ internal fun rowsOf(json: String): List<SyncRow> {
         val host = jsonField(slice, "host")
         val port = jsonField(slice, "port")?.toIntOrNull()
         val label = jsonField(slice, "label").orEmpty()
-        val version = jsonField(slice, "version").orEmpty().ifBlank { "auto" }
-        if (host != null && port != null && checked(host, port) != null) {
+        val version = acceptedVersion(jsonField(slice, "version").orEmpty())
+        if (host != null && port != null && version != null && checked(host, port) != null) {
             rows.add(SyncRow(label.ifBlank { "$host:$port" }, host, port, version))
         }
         cursor = objectEnd + 1
@@ -640,9 +579,9 @@ fun decodeStored(json: String): List<StoredServer> {
         val id = jsonField(slice, "id")
         val host = jsonField(slice, "host")
         val port = jsonField(slice, "port")?.toIntOrNull()
-        if (id != null && id.isNotBlank() && host != null && port != null && checked(host, port) != null) {
+        val version = acceptedVersion(jsonField(slice, "version").orEmpty())
+        if (id != null && id.isNotBlank() && host != null && port != null && version != null && checked(host, port) != null) {
             val label = jsonField(slice, "label").orEmpty().ifBlank { "$host:$port" }
-            val version = jsonField(slice, "version").orEmpty().ifBlank { "auto" }
             rows.add(StoredServer(id, label, host, port, version))
         }
         cursor = end + 1

@@ -146,11 +146,9 @@ class PlayChannel(private val wire: Wire, private val now: () -> Long) {
 
     fun sendChat(text: String): ChatResult {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) {
-            return ChatResult.EMPTY
-        }
-        if (trimmed.length > 256) {
-            return ChatResult.TOO_LONG
+        val decision = chatDecision(trimmed)
+        if (decision != ChatResult.SENT) {
+            return decision
         }
         if (disconnectReason != null) {
             throw ProtocolException("연결이 끊겼어요")

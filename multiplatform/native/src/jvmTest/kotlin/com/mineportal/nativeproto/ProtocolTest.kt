@@ -424,6 +424,97 @@ class GapDirectionTest {
     }
 }
 
+class ImportSocketDirectionTest {
+    @Test
+    fun replaceImportClosesTheConnectedSocket() {
+        val pipes = mutableListOf<Pipe>()
+        val ready = CountDownLatch(1)
+        val failure = AtomicReference<Throwable>()
+        Thread {
+            try {
+                finishLogin(pipes)
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                ready.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        val device = importingDevice(pipes, "other.example")
+        device.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        device.enterMulti()
+        assertNull(device.addServer("play.example:25565"))
+        device.connect(device.servers().single().id)
+        assertTrue(ready.await(8, TimeUnit.SECONDS), failure.get()?.stackTraceToString())
+        assertNull(failure.get(), failure.get()?.stackTraceToString())
+        assertTrue(device.download("ABCD-EFGH-JKM1"))
+        device.applyImport(replace = true)
+        assertEquals("other.example", device.servers().single().host)
+        assertEquals(1, pipes[1].closes)
+        assertFalse(device.isConnected(device.servers().single().id))
+    }
+
+    @Test
+    fun mergeImportLeavesTheConnectedSocketOpen() {
+        val pipes = mutableListOf<Pipe>()
+        val ready = CountDownLatch(1)
+        val failure = AtomicReference<Throwable>()
+        Thread {
+            try {
+                finishLogin(pipes)
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                ready.countDown()
+            }
+        }.apply { isDaemon = true }.start()
+        val device = importingDevice(pipes, "other.example")
+        device.signIn(Profile("Steve", "11111111-2222-3333-4444-555555555555", "token"))
+        device.enterMulti()
+        assertNull(device.addServer("play.example:25565"))
+        val connected = device.servers().single().id
+        device.connect(connected)
+        assertTrue(ready.await(8, TimeUnit.SECONDS), failure.get()?.stackTraceToString())
+        assertNull(failure.get(), failure.get()?.stackTraceToString())
+        assertTrue(device.download("ABCD-EFGH-JKM1"))
+        device.applyImport(replace = false)
+        assertEquals(2, device.servers().size)
+        assertEquals(0, pipes[1].closes)
+        assertTrue(device.isConnected(connected))
+    }
+}
+
+private fun importingDevice(pipes: MutableList<Pipe>, importedHost: String): DevicePlay {
+    val session =
+        NativeSession(
+            links = { _, _ ->
+                val pipe = Pipe()
+                synchronized(pipes) { pipes.add(pipe) }
+                pipe.client()
+            },
+            join = { _, _ -> error("joined") },
+            compression = JvmZlib(),
+            random = { error("random") },
+        )
+    return DevicePlay(session, sync = {
+        """{"servers":[{"label":"다른","host":"$importedHost","port":25565,"version":"auto"}]}"""
+    })
+}
+
+private fun finishLogin(pipes: MutableList<Pipe>) {
+    val status = Wire(awaitPipe(pipes, 0).server(), JvmZlib())
+    status.readPacket()
+    status.readPacket()
+    status.writeFramed(statusPacket(767))
+    val login = Wire(awaitPipe(pipes, 1).server(), JvmZlib())
+    login.readPacket()
+    login.readPacket()
+    login.writeFramed(Buf.frame(byteArrayOf(2)))
+    login.readPacket()
+    login.readPacket()
+    login.writeFramed(Buf.frame(byteArrayOf(3)))
+    login.readPacket()
+}
+
 class DeviceDirectionTest {
     @Test
     fun trialIsVisibleWithoutLoginAndMultiIsNot() {

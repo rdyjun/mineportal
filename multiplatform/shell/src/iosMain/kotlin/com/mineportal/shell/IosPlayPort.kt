@@ -81,15 +81,16 @@ class IosPlayPort private constructor(
     override fun disconnect(serverId: String) = change { play.disconnect(serverId) }
 
     override fun sendChat(serverId: String, message: String): ChatSend {
+        when (classifyChat(message)) {
+            ChatSend.Empty -> return ChatSend.Empty
+            ChatSend.TooLong -> {
+                play.note(copy.tooLong)
+                publish()
+                return ChatSend.TooLong
+            }
+            ChatSend.Sent -> Unit
+        }
         val text = message.trim()
-        if (text.isEmpty()) {
-            return ChatSend.Empty
-        }
-        if (text.length > 256) {
-            play.note(copy.tooLong)
-            publish()
-            return ChatSend.TooLong
-        }
         jobs.launch {
             try {
                 play.sendChat(serverId, text)
