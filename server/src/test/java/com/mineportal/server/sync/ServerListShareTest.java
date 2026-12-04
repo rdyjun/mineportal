@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.mineportal.play.ServerListMerge;
 import com.mineportal.play.ShareCode;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -151,12 +152,12 @@ class ServerListShareTest {
   }
 
   @Test
-  void fortyServersAreStoredAndTheNextOneIsRefused(@TempDir Path dir) throws Exception {
+  void shareCapIsStoredAndOnePastItIsRefused(@TempDir Path dir) throws Exception {
     ManualClock clock = new ManualClock(Instant.parse("2026-12-03T00:00:00Z"));
     ServerListShareStore store = new ServerListShareStore(dir.resolve("lists.db"), clock);
     MockMvc mvc = mvc(store, clock, ShareRateLimiter.production(clock));
     StringBuilder body = new StringBuilder("{\"servers\":[");
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < ServerListMerge.MAX_SHARED_SERVERS; i++) {
       if (i > 0) {
         body.append(',');
       }
@@ -179,7 +180,7 @@ class ServerListShareTest {
     clock.advance(Duration.ofDays(6));
     mvc.perform(get("/api/server-lists/" + code))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.servers.length()").value(40));
+        .andExpect(jsonPath("$.servers.length()").value(ServerListMerge.MAX_SHARED_SERVERS));
     clock.advance(Duration.ofDays(1));
     mvc.perform(get("/api/server-lists/" + ShareCode.canonical(code)))
         .andExpect(status().isNotFound());

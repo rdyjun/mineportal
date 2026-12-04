@@ -5,7 +5,8 @@ import java.util.Locale;
 /** A server row that is safe to store. Tokens and URLs are rejected. */
 public final class ServerListMerge {
 
-  public static final int MAX_SERVERS = 40;
+  /** Rows accepted by one share upload. A device list may hold more than this. */
+  public static final int MAX_SHARED_SERVERS = 40;
   public static final int MAX_LABEL = 259;
   public static final int MAX_HOST = 253;
   public static final int MAX_VERSION = 32;
