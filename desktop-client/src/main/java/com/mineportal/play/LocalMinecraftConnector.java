@@ -12,6 +12,7 @@ public final class LocalMinecraftConnector implements DirectConnector {
 
   private final Supplier<Account> accounts;
   private final Map<String, ChatClient> clients = new ConcurrentHashMap<>();
+  private final SocketAttempts attempts = new SocketAttempts();
 
   public LocalMinecraftConnector(Supplier<Account> accounts) {
     this.accounts = accounts;
@@ -28,6 +29,7 @@ public final class LocalMinecraftConnector implements DirectConnector {
     if (previous != null) {
       previous.disconnect();
     }
+    int token = attempts.begin(serverId);
     AtomicReference<ChatClient> self = new AtomicReference<>();
     ChatClient client =
         new ChatClient(
@@ -35,18 +37,28 @@ public final class LocalMinecraftConnector implements DirectConnector {
             new ChatClient.Listener() {
               @Override
               public void onConnected() {
+                if (!attempts.owns(serverId, token) || !listener.accept()) {
+                  attempts.drop(serverId, token);
+                  clients.remove(serverId, self.get());
+                  self.get().disconnect();
+                  return;
+                }
                 listener.connected();
               }
 
               @Override
               public void onChat(String line) {
-                listener.chat(line);
+                if (attempts.owns(serverId, token)) {
+                  listener.chat(line);
+                }
               }
 
               @Override
               public void onDisconnected(String reason) {
                 clients.remove(serverId, self.get());
-                listener.disconnected(reason == null ? "" : reason);
+                if (attempts.owns(serverId, token)) {
+                  listener.disconnected(reason == null ? "" : reason);
+                }
               }
             });
     self.set(client);
@@ -62,6 +74,7 @@ public final class LocalMinecraftConnector implements DirectConnector {
 
   @Override
   public void disconnect(String serverId) {
+    attempts.clear(serverId);
     ChatClient client = clients.remove(serverId);
     if (client != null) {
       client.disconnect();
@@ -70,6 +83,7 @@ public final class LocalMinecraftConnector implements DirectConnector {
 
   @Override
   public void disconnectAll() {
+    attempts.clearAll();
     clients.values().forEach(ChatClient::disconnect);
     clients.clear();
   }

@@ -284,13 +284,13 @@ public final class PlayModel {
   }
 
   public void addReal(String address, String version) {
-    Parsed parsed = Parsed.of(address);
+    ServerAddress parsed = ServerAddress.parse(address);
     String resolvedVersion = version == null || version.isBlank() ? "auto" : version.trim();
     ServerListMerge.Entry entry =
         parsed == null
             ? null
             : ServerListMerge.checked(
-                parsed.host + ":" + parsed.port, parsed.host, parsed.port, resolvedVersion);
+                parsed.host() + ":" + parsed.port(), parsed.host(), parsed.port(), resolvedVersion);
     if (entry == null) {
       throw new IllegalArgumentException("invalid");
     }
@@ -411,6 +411,12 @@ public final class PlayModel {
         server.port(),
         new DirectConnector.Listener() {
           @Override
+          public boolean accept() {
+            synchronized (lock) {
+              return current(serverId, generation);
+            }
+          }
+
           public void connected() {
             synchronized (lock) {
               if (!current(serverId, generation)) {
@@ -508,7 +514,7 @@ public final class PlayModel {
 
   public boolean sendChat(String serverId, String message) {
     String text = message == null ? "" : message.trim();
-    if (text.isEmpty() || text.length() > 256) {
+    if (text.isEmpty() || text.length() > PlayLimits.MAX_CHAT) {
       return false;
     }
     connector.chat(serverId, text);
@@ -700,33 +706,6 @@ public final class PlayModel {
       link.online = online;
       link.onlineKnown = onlineKnown;
       return link;
-    }
-  }
-
-  private record Parsed(String host, int port) {
-    static Parsed of(String raw) {
-      String text = raw == null ? "" : raw.trim();
-      if (text.isEmpty()) {
-        return null;
-      }
-      int split = text.lastIndexOf(':');
-      if (split <= 0) {
-        return new Parsed(text, 25565);
-      }
-      String suffix = text.substring(split + 1).trim();
-      if (!suffix.chars().allMatch(Character::isDigit) || suffix.isEmpty()) {
-        return null;
-      }
-      try {
-        int port = Integer.parseInt(suffix);
-        if (port < 1 || port > 65535) {
-          return null;
-        }
-        String host = text.substring(0, split).trim();
-        return host.isEmpty() ? null : new Parsed(host, port);
-      } catch (NumberFormatException ignored) {
-        return null;
-      }
     }
   }
 }

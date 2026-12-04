@@ -1,0 +1,70 @@
+name: Compose shell
+
+on:
+  pull_request:
+    paths:
+      - 'multiplatform/**'
+      - 'desktop-client/src/**'
+      - 'shared/**'
+      - '.github/workflows/multiplatform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-shell-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jvm:
+    name: Compose model and desktop UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            multiplatform/**/*.gradle.kts
+            multiplatform/gradle/libs.versions.toml
+            multiplatform/gradle/wrapper/gradle-wrapper.properties
+      - name: Test the shared shell and the JVM play port
+        working-directory: multiplatform
+        run: |
+          chmod +x gradlew
+          ./gradlew :play-jvm:test :shell:jvmTest :desktopApp:test --no-daemon
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            multiplatform/**/*.gradle.kts
+            multiplatform/gradle/libs.versions.toml
+            multiplatform/gradle/wrapper/gradle-wrapper.properties
+      - name: Install Android 37
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/cmdline-tools/16.0/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Assemble the debug APK
+        working-directory: multiplatform
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mineportal-android-debug
+          path: multiplatform/androidApp/build/outputs/apk/debug/*.apk

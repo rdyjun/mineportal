@@ -1,5 +1,6 @@
 package com.mineportal.server.connection;
 
+import com.mineportal.play.PlayLimits;
 import com.mineportal.protocol.DemoServerKey;
 import com.mineportal.server.account.AccountSessionManager;
 import com.mineportal.server.account.AccountState;
@@ -240,9 +241,10 @@ public class ConnectionController {
       return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "server not found"));
     }
     String message = body.get("message");
-    if (message == null || message.isEmpty() || message.length() > 256) {
+    if (message == null || message.isEmpty() || message.length() > PlayLimits.MAX_CHAT) {
       return ResponseEntity.badRequest()
-          .body(Map.of("error", "message must contain 1 to 256 characters"));
+          .body(
+              Map.of("error", "message must contain 1 to " + PlayLimits.MAX_CHAT + " characters"));
     }
     if (desktopConnections.isRouted(id)) {
       desktopConnections.send(

@@ -119,6 +119,7 @@ class PlayModelTest {
       model.addReal("s" + i + ".example", "auto");
     }
     assertEquals(50, model.realCount());
+    assertTrue(model.realCount() > ServerListMerge.MAX_SHARED_SERVERS);
     assertThrows(IllegalArgumentException.class, () -> model.addReal("s0.example", "auto"));
     assertThrows(
         IllegalArgumentException.class, () -> model.addReal("play.example.com:99999", "auto"));
@@ -161,6 +162,23 @@ class PlayModelTest {
   }
 
   @Test
+  void localListStoresOnePastTheShareCapAndStillRejectsADuplicate(@TempDir Path dir) {
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog(""), new ServerListStore(dir.resolve("servers.json")), new Recording());
+    int pastShareCap = ServerListMerge.MAX_SHARED_SERVERS + 1;
+    for (int i = 0; i < pastShareCap; i++) {
+      model.addReal("s" + i + ".example", "auto");
+    }
+    assertEquals(pastShareCap, model.realCount());
+    assertThrows(IllegalArgumentException.class, () -> model.addReal("s0.example", "auto"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> model.addReal("s" + pastShareCap + ".example:0", "auto"));
+    assertEquals(pastShareCap, model.realCount());
+  }
+
+  @Test
   void chatStaysBoundedAndAnOverlongMessageIsRefused(@TempDir Path dir) {
     Recording connector = new Recording();
     PlayModel model =
@@ -176,8 +194,10 @@ class PlayModelTest {
     assertEquals("line 100", model.room("plaza").lines().get(0));
     assertFalse(model.sendChat("plaza", "x".repeat(257)));
     assertTrue(connector.sent.isEmpty());
+    assertTrue(model.sendChat("plaza", "x".repeat(PlayLimits.MAX_CHAT)));
+    assertEquals(PlayLimits.MAX_CHAT, connector.sent.get(0).length());
     assertTrue(model.sendChat("plaza", "hello"));
-    assertEquals("hello", connector.sent.get(0));
+    assertEquals("hello", connector.sent.get(1));
     assertFalse(model.sendChat("plaza", " "));
   }
 
@@ -234,6 +254,24 @@ class PlayModelTest {
     Thread.sleep(500);
     assertEquals(2, held.calls.get());
     assertEquals("connecting", stopped.link("plaza").connectionKind());
+  }
+
+  @Test
+  void disconnectRejectsTheOpenAttemptAndANewConnectAcceptsIt(@TempDir Path dir) {
+    Counting connector = new Counting();
+    PlayModel model =
+        new PlayModel(
+            new DemoCatalog("plaza=demo.example:25565"),
+            new ServerListStore(dir.resolve("servers.json")),
+            connector);
+    model.connect("plaza");
+    assertTrue(connector.listener.accept());
+    model.disconnect("plaza");
+    assertFalse(connector.listener.accept());
+    connector.listener.connected();
+    assertEquals("disconnected", model.link("plaza").connectionKind());
+    model.connect("plaza");
+    assertTrue(connector.listener.accept());
   }
 
   private static final class Recording implements DirectConnector {

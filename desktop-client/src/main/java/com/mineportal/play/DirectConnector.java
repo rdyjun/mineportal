@@ -20,5 +20,10 @@ public interface DirectConnector {
     void chat(String line);
 
     void disconnected(String reason);
+
+    /** False when this attempt's generation was cancelled. The socket must close. */
+    default boolean accept() {
+      return true;
+    }
   }
 }

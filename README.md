@@ -51,3 +51,7 @@ IP 제한 서버에서도 안정적으로 동작해요.
 
 두 모드 모두 실제 마인크래프트 로그인·채팅 프로토콜을 그대로 사용해서, 서버 쪽에서는
 정식 클라이언트가 접속한 것과 다르지 않게 보여요.
+
+Mac과 Windows 설치본은 기존 JavaFX 앱입니다. 같은 플레이 모델을 쓰는 Compose 셸은
+Mac, Windows, Android에서 돌고, iOS는 별도 프로토콜 경로를 씁니다. 실행 방법은
+[multiplatform/README.md](multiplatform/README.md)에 있습니다.
